@@ -20,3 +20,6 @@ obj
 /tests
 
 libc++_shared.so
+
+/.android/
+/result
