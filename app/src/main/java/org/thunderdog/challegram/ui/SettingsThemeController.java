@@ -1191,7 +1191,11 @@ public class SettingsThemeController extends RecyclerViewController<SettingsThem
     } else if (viewId == R.id.btn_separateMedia) {
       Settings.instance().setNeedSeparateMediaTab(adapter.toggleView(v));
     } else if (viewId == R.id.btn_restrictSensitiveContent) {
-      tdlib.setIgnoreSensitiveContentRestrictions(adapter.toggleView(v));
+      if (!tdlib.ignoreSensitiveContentRestrictions() && tdlib.ageVerificationParameters() != null) {
+        tdlib.ui().verifyAge(this, passed -> adapter.updateValuedSettingById(R.id.btn_restrictSensitiveContent));
+      } else {
+        tdlib.setIgnoreSensitiveContentRestrictions(adapter.toggleView(v));
+      }
     } else if (viewId == R.id.btn_ignoreContentRestrictions) {
       Settings.instance().setRestrictContent(!adapter.toggleView(v));
     } else if (viewId == R.id.btn_secret_batmanTransitions) {

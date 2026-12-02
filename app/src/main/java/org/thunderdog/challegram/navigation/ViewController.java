@@ -1926,8 +1926,15 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
           Views.setBottomMargin(recyclerView, Screen.dp(56f) + extraBottomInsetWithoutIme);
         }
         Views.applyBottomInset(recyclerView, footerView == null ? extraBottomInsetWithoutIme : 0);
+        if (footerView != null) {
+          Views.setBottomMargin(recyclerView, Screen.dp(56f) + extraBottomInsetWithoutIme);
+        }
         Views.setBottomMargin(shadowView, Screen.dp(56f) + extraBottomInsetWithoutIme);
       }
+    }
+
+    public int getBottomInset () {
+      return bottomInset;
     }
 
     private RecyclerView recyclerView;
@@ -2039,7 +2046,7 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
       if (firstPosition == 0) {
         View view = manager.findViewByPosition(0);
         if (view != null) {
-          return Math.min(Screen.currentHeight(), Math.min(settingsLayout.getMeasuredHeight() - view.getTop(), settings.adapter.measureHeight(-1)) + Screen.dp(56f) + extraBottomInsetWithoutIme);
+          return Math.min(Screen.currentHeight(), Math.min(settingsLayout.getMeasuredHeight() - view.getTop(), settings.adapter.measureHeight(-1)) + Screen.dp(56f) + settingsLayout.getBottomInset());
         }
       }
       return Screen.currentHeight();
@@ -3737,6 +3744,9 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     public CameraController.QrCodeListener qrCodeListener;
     public @StringRes int qrModeSubtitle;
     public boolean qrModeDebug;
+    public @Nullable String qrModeSubtitleText;
+    public boolean qrAcceptAnyData;
+    public @Nullable Runnable closeListener;
     public @AvatarPickerMode int avatarPickerMode;
 
     public MediaViewDelegate delegate;
@@ -3802,6 +3812,21 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
 
     public CameraOpenOptions qrModeDebug (boolean qrModeDebug) {
       this.qrModeDebug = qrModeDebug;
+      return this;
+    }
+
+    public CameraOpenOptions qrModeSubtitleText (@Nullable String qrModeSubtitleText) {
+      this.qrModeSubtitleText = qrModeSubtitleText;
+      return this;
+    }
+
+    public CameraOpenOptions qrAcceptAnyData (boolean qrAcceptAnyData) {
+      this.qrAcceptAnyData = qrAcceptAnyData;
+      return this;
+    }
+
+    public CameraOpenOptions closeListener (@Nullable Runnable closeListener) {
+      this.closeListener = closeListener;
       return this;
     }
   }

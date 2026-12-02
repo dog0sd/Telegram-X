@@ -207,6 +207,16 @@ public class PopupLayout extends RootFrameLayout implements FactorAnimator.Targe
     this.needRootInsets = true;
   }
 
+  private boolean hideUnderCamera;
+
+  public void setHideUnderCamera (boolean hideUnderCamera) {
+    this.hideUnderCamera = hideUnderCamera;
+  }
+
+  public boolean needHideUnderCamera () {
+    return hideUnderCamera;
+  }
+
   private boolean needFullScreen;
 
   public void setNeedFullScreen (boolean needFullScreen) {

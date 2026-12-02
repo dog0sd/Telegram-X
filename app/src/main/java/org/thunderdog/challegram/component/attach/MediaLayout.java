@@ -184,6 +184,17 @@ public class MediaLayout extends FrameLayoutFix implements
   }
 
   private boolean singleMediaMode;
+  private boolean standalonePicker;
+  private @Nullable Runnable standaloneCloseListener;
+
+  public void setStandalonePicker (@Nullable Runnable onClosed) {
+    this.standalonePicker = true;
+    this.standaloneCloseListener = onClosed;
+  }
+
+  public boolean isStandalonePicker () {
+    return standalonePicker;
+  }
 
   public void setSingleMediaMode (boolean singleMediaMode) {
     this.singleMediaMode = singleMediaMode;
@@ -1101,10 +1112,18 @@ public class MediaLayout extends FrameLayoutFix implements
 
   @Override
   public void onPopupDismiss (PopupLayout popup) {
+    boolean cameraOpened = false;
     if (cameraOpenOptions != null) {
-      if (parent != null && (parent instanceof MessagesController || mode == MODE_AVATAR_PICKER) && !parent.isDestroyed()) {
+      if (parent != null && (parent instanceof MessagesController || mode == MODE_AVATAR_PICKER || standalonePicker) && !parent.isDestroyed()) {
+        if (standalonePicker) {
+          cameraOpenOptions.closeListener(standaloneCloseListener);
+        }
         parent.openInAppCamera(cameraOpenOptions);
+        cameraOpened = true;
       }
+    }
+    if (!cameraOpened && standaloneCloseListener != null) {
+      standaloneCloseListener.run();
     }
     performDestroy();
   }
@@ -1275,7 +1294,7 @@ public class MediaLayout extends FrameLayoutFix implements
   }
 
   public boolean sendPhotosOrVideos (View view, ArrayList<ImageFile> images, boolean areRemote, TdApi.MessageSendOptions options, boolean disableMarkdown, boolean asFiles, boolean disableAnimation) {
-    if (mode == MODE_AVATAR_PICKER) {
+    if (mode == MODE_AVATAR_PICKER || standalonePicker) {
       parent.context().forceCloseCamera();
     }
 
@@ -1961,7 +1980,7 @@ public class MediaLayout extends FrameLayoutFix implements
   }
 
   public boolean needCameraButton () {
-    return mode == MODE_AVATAR_PICKER || (parent instanceof MessagesController) && !((MessagesController) parent).isCameraButtonVisibleOnAttachPanel();
+    return mode == MODE_AVATAR_PICKER || standalonePicker || (parent instanceof MessagesController) && !((MessagesController) parent).isCameraButtonVisibleOnAttachPanel();
   }
 
   public int getCameraButtonOffset () {
