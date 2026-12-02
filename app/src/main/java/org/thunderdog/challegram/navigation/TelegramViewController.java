@@ -244,6 +244,10 @@ public abstract class TelegramViewController<T> extends ViewController<T> {
           ids.append(R.id.btn_phone_call);
           strings.append(R.string.Call);
           icons.append(R.drawable.baseline_call_24);
+
+          ids.append(R.id.btn_videoCall);
+          strings.append(R.string.VideoCall);
+          icons.append(R.drawable.baseline_videocam_24);
         }
         boolean chatAvailable = tdlib.chatAvailable(chat.getChat());
         if (chatAvailable) {
@@ -294,6 +298,8 @@ public abstract class TelegramViewController<T> extends ViewController<T> {
         public void onForceTouchAction (ForceTouchView.ForceTouchContext context, int actionId, Object arg) {
           if (actionId == R.id.btn_phone_call) {
             tdlib.context().calls().makeCallDelayed(TelegramViewController.this, chat.getUserId(), null, true);
+          } else if (actionId == R.id.btn_videoCall) {
+            tdlib.context().calls().makeCallDelayed(TelegramViewController.this, chat.getUserId(), null, true, true);
           } else if (actionId == R.id.btn_pinUnpinChat || actionId == R.id.btn_archiveUnarchiveChat || actionId == R.id.btn_notifications || actionId == R.id.btn_markChatAsRead || actionId == R.id.btn_markChatAsUnread || actionId == R.id.btn_removeChatFromListOrClearHistory || actionId == R.id.btn_removePsaChatFromList) {
             tdlib.ui().processChatAction(TelegramViewController.this, chat.getList(), chat.getChatId(), chat.getMessageThread(), new TdApi.MessageSourceSearch(), actionId, null);
           } else if (actionId == R.id.btn_selectChat) {

@@ -728,7 +728,7 @@ public class CallListController extends RecyclerViewController<Void> implements
     ListItem item = (ListItem) v.getTag();
     if (item != null && item.getViewType() == ListItem.TYPE_CHAT_BETTER) {
       CallItem call = (CallItem) item.getData();
-      tdlib.context().calls().makeCall(CallListController.this, call.getUserId(), null);
+      tdlib.context().calls().makeCall(CallListController.this, call.getUserId(), null, Settings.instance().needOutboundCallsPrompt(), call.isVideo());
     }
   }
 
@@ -784,6 +784,10 @@ public class CallListController extends RecyclerViewController<Void> implements
       ids.append(R.id.btn_phone_call);
       strings.append(R.string.Call);
       icons.append(R.drawable.baseline_call_24);
+
+      ids.append(R.id.btn_videoCall);
+      strings.append(R.string.VideoCall);
+      icons.append(R.drawable.baseline_videocam_24);
     }
 
     ids.append(R.id.btn_delete);
@@ -795,6 +799,8 @@ public class CallListController extends RecyclerViewController<Void> implements
       public void onForceTouchAction (ForceTouchView.ForceTouchContext context, int actionId, Object arg) {
         if (actionId == R.id.btn_phone_call) {
           tdlib.context().calls().makeCallDelayed(CallListController.this, userId, null, true);
+        } else if (actionId == R.id.btn_videoCall) {
+          tdlib.context().calls().makeCallDelayed(CallListController.this, userId, null, true, true);
         } else if (actionId == R.id.btn_delete) {
           if (call != null) {
             String firstName = tdlib.senderName(new TdApi.MessageSenderUser(call.getUserId()), true);

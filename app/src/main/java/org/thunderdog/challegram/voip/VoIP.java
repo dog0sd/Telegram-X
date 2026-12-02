@@ -424,7 +424,8 @@ public class VoIP {
     boolean audioGainControlEnabled,
     int echoCancellationStrength,
     boolean isMicDisabled,
-    @Nullable Future<byte[]> opusDnnWeightsFuture
+    @Nullable Future<byte[]> opusDnnWeightsFuture,
+    @Nullable CallVideoCapture videoCapture
   ) throws IllegalArgumentException {
     final String[] tgCallsVersions;
     if (BuildConfig.CALLS_AVAILABLE) {
@@ -490,7 +491,8 @@ public class VoIP {
             options,
             connectionStateListener,
             version,
-            opusDnnWeights
+            opusDnnWeights,
+            videoCapture
           );
         } catch (Throwable t) {
           Log.i("Unknown tgcalls %s", t, version);

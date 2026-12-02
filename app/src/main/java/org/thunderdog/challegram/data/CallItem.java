@@ -94,6 +94,10 @@ public class CallItem {
     return messages.get(0).date;
   }
 
+  public boolean isVideo () {
+    return ((TdApi.MessageCall) messages.get(0).content).isVideo;
+  }
+
   public boolean isOutgoing () {
     return lastMessage().isOutgoing;
   }

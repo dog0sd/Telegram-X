@@ -85,6 +85,7 @@ public class Intents {
   public static final int ACTIVITY_RESULT_MANAGE_STORAGE = 110;
   public static final int ACTIVITY_RESULT_RESOLUTION_BOT = 111;
   public static final int ACTIVITY_RESULT_PROFILE_AUDIO = 112;
+  public static final int ACTIVITY_RESULT_SCREEN_CAPTURE = 113;
 
   private static final String PACKAGE_NAME = BuildConfig.APPLICATION_ID; // AppContext.get().getPackageName();
 

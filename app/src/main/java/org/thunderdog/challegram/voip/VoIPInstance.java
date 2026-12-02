@@ -18,6 +18,7 @@ import android.os.SystemClock;
 
 import androidx.annotation.Keep;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.telegram.Tdlib;
@@ -109,6 +110,10 @@ public abstract class VoIPInstance implements Destroyable {
   }
 
   protected abstract void handleNetworkTypeChange (@CallNetworkType int type);
+
+  public abstract void setVideoCapture (@Nullable CallVideoCapture videoCapture);
+  public abstract void onVideoDeviceUpdated ();
+  public abstract void setIncomingVideoOutput (@Nullable Object sink);
 
   // Getters
 

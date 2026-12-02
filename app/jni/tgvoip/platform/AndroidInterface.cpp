@@ -1,0 +1,113 @@
+#include "platform/android/AndroidInterface.h"
+
+#include <rtc_base/ssl_adapter.h>
+#include <modules/utility/include/jvm_android.h>
+#include <sdk/android/src/jni/android_video_track_source.h>
+#include <media/base/media_constants.h>
+
+#include "platform/android/VideoCapturerInterfaceImpl.h"
+
+#include "sdk/android/native_api/base/init.h"
+#include "sdk/android/native_api/codecs/wrapper.h"
+#include "sdk/android/native_api/jni/class_loader.h"
+#include "sdk/android/native_api/jni/jvm.h"
+#include "sdk/android/native_api/jni/scoped_java_ref.h"
+#include "sdk/android/native_api/video/video_source.h"
+#include "api/video_codecs/builtin_video_encoder_factory.h"
+#include "api/video_codecs/builtin_video_decoder_factory.h"
+#include "pc/video_track_source_proxy.h"
+
+namespace tgcalls {
+
+static webrtc::ScopedJavaLocalRef<jobject> getSharedEglContext (JNIEnv *env) {
+    webrtc::ScopedJavaLocalRef<jclass> eglClass = webrtc::GetClass(env, "org/telegram/messenger/voip/CallEglBase");
+    jmethodID getContextMethod = env->GetStaticMethodID(eglClass.obj(), "getContext", "()Lorg/webrtc/EglBase$Context;");
+    jobject eglContext = env->CallStaticObjectMethod(eglClass.obj(), getContextMethod);
+    if (env->ExceptionCheck()) {
+        env->ExceptionDescribe();
+        env->ExceptionClear();
+        return webrtc::ScopedJavaLocalRef<jobject>();
+    }
+    return webrtc::ScopedJavaLocalRef<jobject>::Adopt(env, eglContext);
+}
+
+void AndroidInterface::configurePlatformAudio(int numChannels) {
+
+}
+
+std::unique_ptr<webrtc::VideoEncoderFactory> AndroidInterface::makeVideoEncoderFactory(bool preferHardwareEncoding, bool isScreencast) {
+    JNIEnv *env = webrtc::AttachCurrentThreadIfNeeded();
+    webrtc::ScopedJavaLocalRef<jobject> eglContext = getSharedEglContext(env);
+    webrtc::ScopedJavaLocalRef<jclass> factory_class =
+            webrtc::GetClass(env, "org/webrtc/DefaultVideoEncoderFactory");
+    jmethodID factory_constructor = env->GetMethodID(
+            factory_class.obj(), "<init>", "(Lorg/webrtc/EglBase$Context;ZZ)V");
+    webrtc::ScopedJavaLocalRef<jobject> factory_object = webrtc::ScopedJavaLocalRef<jobject>::Adopt(
+            env, env->NewObject(factory_class.obj(), factory_constructor,
+                                eglContext.obj(),
+                                false /* enable_intel_vp8_encoder */,
+                                true /* enable_h264_high_profile */));
+    return webrtc::JavaToNativeVideoEncoderFactory(env, factory_object.obj());
+}
+
+std::unique_ptr<webrtc::VideoDecoderFactory> AndroidInterface::makeVideoDecoderFactory() {
+    JNIEnv *env = webrtc::AttachCurrentThreadIfNeeded();
+    webrtc::ScopedJavaLocalRef<jobject> eglContext = getSharedEglContext(env);
+    webrtc::ScopedJavaLocalRef<jclass> factory_class =
+            webrtc::GetClass(env, "org/webrtc/DefaultVideoDecoderFactory");
+    jmethodID factory_constructor = env->GetMethodID(
+            factory_class.obj(), "<init>", "(Lorg/webrtc/EglBase$Context;)V");
+    webrtc::ScopedJavaLocalRef<jobject> factory_object = webrtc::ScopedJavaLocalRef<jobject>::Adopt(
+            env, env->NewObject(factory_class.obj(), factory_constructor,
+                                eglContext.obj()));
+    return webrtc::JavaToNativeVideoDecoderFactory(env, factory_object.obj());
+}
+
+void AndroidInterface::adaptVideoSource(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> videoSource, int width, int height, int fps) {
+
+}
+
+static webrtc::JavaVideoTrackSourceInterface *getJavaVideoSource (const webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> &source) {
+    auto proxy = static_cast<webrtc::VideoTrackSourceProxy *>(source.get());
+    return static_cast<webrtc::JavaVideoTrackSourceInterface *>(proxy->internal());
+}
+
+webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> AndroidInterface::makeVideoSource(webrtc::Thread *signalingThread, webrtc::Thread *workerThread) {
+    JNIEnv *env = webrtc::AttachCurrentThreadIfNeeded();
+    webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface> source = webrtc::CreateJavaVideoSource(env, signalingThread, false, false);
+    return webrtc::VideoTrackSourceProxy::Create(signalingThread, workerThread, source);
+}
+
+bool AndroidInterface::supportsEncoding(const std::string &codecName) {
+    if (hardwareVideoEncoderFactory == nullptr) {
+        JNIEnv *env = webrtc::AttachCurrentThreadIfNeeded();
+        webrtc::ScopedJavaLocalRef<jobject> eglContext = getSharedEglContext(env);
+        webrtc::ScopedJavaLocalRef<jclass> factory_class =
+                webrtc::GetClass(env, "org/webrtc/HardwareVideoEncoderFactory");
+        jmethodID factory_constructor = env->GetMethodID(
+                factory_class.obj(), "<init>", "(Lorg/webrtc/EglBase$Context;ZZ)V");
+        webrtc::ScopedJavaLocalRef<jobject> factory_object = webrtc::ScopedJavaLocalRef<jobject>::Adopt(
+                env, env->NewObject(factory_class.obj(), factory_constructor,
+                                    eglContext.obj(),
+                                    false,
+                                    true));
+        hardwareVideoEncoderFactory = webrtc::JavaToNativeVideoEncoderFactory(env, factory_object.obj());
+    }
+    auto formats = hardwareVideoEncoderFactory->GetSupportedFormats();
+    for (auto format : formats) {
+        if (format.name == codecName) {
+            return true;
+        }
+    }
+    return codecName == webrtc::kVp8CodecName;
+}
+
+std::unique_ptr<VideoCapturerInterface> AndroidInterface::makeVideoCapturer(webrtc::scoped_refptr<webrtc::VideoTrackSourceInterface> source, std::string deviceId, std::function<void(VideoState)> stateUpdated, std::function<void(PlatformCaptureInfo)> captureInfoUpdated, std::shared_ptr<PlatformContext> platformContext, std::pair<int, int> &outResolution) {
+    return std::make_unique<VideoCapturerInterfaceImpl>(webrtc::scoped_refptr<webrtc::JavaVideoTrackSourceInterface>(getJavaVideoSource(source)), deviceId, stateUpdated, platformContext);
+}
+
+std::unique_ptr<PlatformInterface> CreatePlatformInterface() {
+	return std::make_unique<AndroidInterface>();
+}
+
+} // namespace tgcalls
