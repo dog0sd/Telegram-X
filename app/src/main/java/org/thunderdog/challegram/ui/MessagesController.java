@@ -134,6 +134,7 @@ import org.thunderdog.challegram.data.InlineResultButton;
 import org.thunderdog.challegram.data.InlineResultCommand;
 import org.thunderdog.challegram.data.InlineResultCommon;
 import org.thunderdog.challegram.data.InlineResultSticker;
+import org.thunderdog.challegram.data.SpeechRecognition;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.data.TGAudio;
 import org.thunderdog.challegram.data.TGBotStart;
@@ -5812,6 +5813,25 @@ public class MessagesController extends ViewController<MessagesController.Argume
         return true;
       } else if (id == R.id.btn_messageReplyWithDice) {
         sendDice(itemView, ((TdApi.MessageDice) selectedMessage.getMessage().content).emoji);
+        return true;
+      } else if (id == R.id.btn_messageCopyTranscription) {
+        SpeechRecognition speechRecognition = selectedMessage.getSpeechRecognition();
+        String text = speechRecognition != null ? speechRecognition.getRecognizedText() : null;
+        if (text != null && selectedMessage.canBeSaved()) {
+          UI.copyText(text, R.string.CopiedText);
+        }
+        return true;
+      } else if (id == R.id.btn_messageRateTranscription) {
+        SpeechRecognition speechRecognition = selectedMessage.getSpeechRecognition();
+        if (speechRecognition != null && speechRecognition.canBeRated()) {
+          showOptions(Lang.getString(R.string.TranscriptionRate), new int[] {R.id.btn_transcriptionGood, R.id.btn_transcriptionBad}, new String[] {Lang.getString(R.string.TranscriptionRateGood), Lang.getString(R.string.TranscriptionRateBad)}, null, new int[] {R.drawable.baseline_thumb_up_24, R.drawable.baseline_thumb_down_24}, (optionItemView, optionId) -> {
+            if (optionId == R.id.btn_transcriptionGood || optionId == R.id.btn_transcriptionBad) {
+              speechRecognition.rate(optionId == R.id.btn_transcriptionGood);
+              UI.showToast(R.string.TranscriptionRated, Toast.LENGTH_SHORT);
+            }
+            return true;
+          });
+        }
         return true;
       } else if (id == R.id.btn_copyTranslation || id == R.id.btn_messageCopy) {
         if (!selectedMessage.canBeSaved()) {

@@ -7360,6 +7360,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     cachedReactions.clear();
     activeEmojiReactions = null;
     closeBirthdayUsers = null;
+    speechRecognitionTrial = null;
   }
 
   private void resetOptions () {
@@ -9638,9 +9639,16 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     return getUnreadBadge().getCount();
   }
 
+  private volatile @Nullable TdApi.UpdateSpeechRecognitionTrial speechRecognitionTrial;
+
   @TdlibThread
   private void updateSpeechRecognitionTrial (TdApi.UpdateSpeechRecognitionTrial update) {
-    // TODO
+    this.speechRecognitionTrial = update;
+  }
+
+  @AnyThread
+  public @Nullable TdApi.UpdateSpeechRecognitionTrial speechRecognitionTrial () {
+    return speechRecognitionTrial;
   }
 
   @TdlibThread

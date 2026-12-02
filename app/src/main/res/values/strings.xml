@@ -5349,6 +5349,17 @@
   <string name="PremiumRequiredSticker">Sending this sticker requires a **Telegram Premium** subscription.</string>
   <string name="PremiumRequiredVoiceVideo">This setting requires a **Telegram Premium** subscription.</string>
   <string name="PremiumRequiredNewChats">This setting requires a **Telegram Premium** subscription.</string>
+  <string name="PremiumRequiredTranscription">Converting voice to text requires a **Telegram Premium** subscription.</string>
+  <string name="TranscriptionTrialLeft_one">You have **%1$s** free transcription left this week.</string>
+  <string name="TranscriptionTrialLeft_other">You have **%1$s** free transcriptions left this week.</string>
+  <string name="TranscriptionTrialEnd">You\'ve used all your free transcriptions this week. Wait until **%1$s** or get **Telegram Premium** for unlimited transcriptions.</string>
+  <string name="TranscriptionTrialTooLong">Free transcription is available for messages up to **%1$s** long. Get **Telegram Premium** to transcribe longer messages.</string>
+  <string name="TranscriptionEmpty">No speech detected</string>
+  <string name="TranscriptionCopy">Copy transcription</string>
+  <string name="TranscriptionRate">Rate transcription</string>
+  <string name="TranscriptionRateGood">Good transcription</string>
+  <string name="TranscriptionRateBad">Bad transcription</string>
+  <string name="TranscriptionRated">Thank you for your feedback!</string>
   <string name="PremiumRequired">This feature requires a **Telegram Premium** subscription.</string>
   <string name="PremiumRequiredMoveFolder">Subscribe to **Telegram Premium** to move the "%1$s" folder.</string>
 

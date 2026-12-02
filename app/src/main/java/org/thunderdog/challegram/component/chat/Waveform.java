@@ -78,6 +78,26 @@ public class Waveform {
     return currentWidth;
   }
 
+  public int getChunkCount () {
+    return chunks != null ? chunks.length : 0;
+  }
+
+  public float getChunkHalfHeight (int index) {
+    return minimumHeight + chunks[index].heightDiff;
+  }
+
+  public static int getChunkWidth () {
+    return width;
+  }
+
+  public static int getChunkStep () {
+    return width + spacing;
+  }
+
+  public static float getChunkRadius () {
+    return radius;
+  }
+
   public int getMaxSample () {
     return maxSample;
   }

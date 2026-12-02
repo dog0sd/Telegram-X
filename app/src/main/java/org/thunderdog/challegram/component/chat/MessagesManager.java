@@ -2159,6 +2159,25 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
     return null;
   }
 
+  public void keepMessageTop (final long chatId, final long messageId, final int oldHeight, final int newHeight) {
+    if (oldHeight == newHeight || TdlibManager.instance().player().getMessageId() == messageId) {
+      return;
+    }
+    final View view = findMessageView(chatId, messageId);
+    if (view == null) {
+      return;
+    }
+    int offset = oldHeight - newHeight;
+    if (offset < 0) {
+      final RecyclerView recyclerView = controller.getMessagesView();
+      final int spaceBelow = recyclerView.getHeight() - recyclerView.getPaddingBottom() - view.getBottom();
+      offset = -Math.min(-offset, Math.max(0, spaceBelow));
+    }
+    if (offset != 0) {
+      scrollCompensation(view, offset);
+    }
+  }
+
   private void scrollCompensation (View view, int offset) {
     ScrollJumpCompensator listener = new ScrollJumpCompensator(controller.getMessagesView(), view, offset);
     listener.add();

@@ -1161,6 +1161,10 @@
   <item type="id" name="btn_messageMore" />
   <item type="id" name="btn_messageCopy" />
   <item type="id" name="btn_messageCopyLink" />
+  <item type="id" name="btn_messageCopyTranscription" />
+  <item type="id" name="btn_messageRateTranscription" />
+  <item type="id" name="btn_transcriptionGood" />
+  <item type="id" name="btn_transcriptionBad" />
   <item type="id" name="btn_messageReply" />
   <item type="id" name="btn_messageReplies" />
   <item type="id" name="btn_messageReplyWithDice" />
