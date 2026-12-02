@@ -32,16 +32,25 @@ import org.thunderdog.challegram.telegram.StickersListener;
 import org.thunderdog.challegram.telegram.TGLegacyManager;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.tool.Paints;
+import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.util.EmojiModifier;
 import org.thunderdog.challegram.util.ReactionModifier;
 import org.thunderdog.challegram.v.CustomRecyclerView;
 
 import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Map;
+import java.util.Set;
+
+import me.vkryl.core.StringUtils;
 
 public class SettingsStickersAndEmojiController extends RecyclerViewController<SettingsController> implements View.OnClickListener, StickersListener, SettingsController.StickerSetLoadListener, TGLegacyManager.EmojiLoadListener {
   private SettingsAdapter adapter;
+  private final Map<Long, String> emojiPackTitles = new HashMap<>();
+  private final Set<Long> requestedEmojiPacks = new HashSet<>();
   private int stickerSetsCount = -1;
   private int emojiPacksCount = -1;
 
@@ -67,15 +76,20 @@ public class SettingsStickersAndEmojiController extends RecyclerViewController<S
           StringBuilder stringBuilder = new StringBuilder();
           if (reactions.length > 0) {
             final List<TGReaction> tgReactions = new ArrayList<>(reactions.length);
+            boolean customTitleAdded = false;
             for (String reactionKey : reactions) {
               TdApi.ReactionType reactionType = TD.toReactionType(reactionKey);
               final TGReaction tgReaction = tdlib.getReaction(reactionType, false);
               if (tgReaction != null) {
                 tgReactions.add(tgReaction);
-                if (stringBuilder.length() > 0) {
-                  stringBuilder.append(Lang.getConcatSeparator());
+                final String title = tgReaction.isCustom() ? (customTitleAdded ? null : emojiPackTitle(tgReaction.getCustomEmojiSetId())) : tgReaction.getTitle();
+                customTitleAdded |= tgReaction.isCustom();
+                if (!StringUtils.isEmpty(title)) {
+                  if (stringBuilder.length() > 0) {
+                    stringBuilder.append(Lang.getConcatSeparator());
+                  }
+                  stringBuilder.append(title);
                 }
-                stringBuilder.append(tgReaction.getTitle());
               }
             }
             v.setDrawModifier(new ReactionModifier(tgReactions.toArray(new TGReaction[0])).requestFiles(v.getComplexReceiver()));
@@ -211,6 +225,24 @@ public class SettingsStickersAndEmojiController extends RecyclerViewController<S
   public void updateSelectedEmoji () {
     if (adapter != null)
       adapter.updateValuedSettingById(R.id.btn_emoji);
+  }
+
+  private String emojiPackTitle (long setId) {
+    final String title = emojiPackTitles.get(setId);
+    if (title == null && setId != 0 && requestedEmojiPacks.add(setId)) {
+      tdlib.send(new TdApi.GetStickerSet(setId), (stickerSet, error) -> {
+        if (error != null) {
+          requestedEmojiPacks.remove(setId);
+          UI.showError(error);
+        } else {
+          runOnUiThreadOptional(() -> {
+            emojiPackTitles.put(setId, stickerSet.title);
+            updateQuickReaction();
+          });
+        }
+      });
+    }
+    return title;
   }
 
   public void updateQuickReaction () {

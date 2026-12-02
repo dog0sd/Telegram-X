@@ -36,6 +36,7 @@ import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.component.dialogs.SearchManager;
+import org.thunderdog.challegram.component.sticker.StickerPreviewView;
 import org.thunderdog.challegram.component.sticker.StickerSmallView;
 import org.thunderdog.challegram.component.sticker.TGStickerObj;
 import org.thunderdog.challegram.core.Lang;
@@ -60,6 +61,9 @@ import org.thunderdog.challegram.widget.PopupLayout;
 import org.thunderdog.challegram.widget.ViewPager;
 import org.thunderdog.challegram.widget.decoration.ItemDecorationFirstViewTop;
 
+import java.util.ArrayList;
+
+import me.vkryl.core.lambda.RunnableData;
 import me.vkryl.android.AnimatorUtils;
 import me.vkryl.android.animator.BoolAnimator;
 import me.vkryl.android.animator.FactorAnimator;
@@ -146,6 +150,13 @@ public class EmojiStatusSelectorEmojiPage extends BottomSheetViewController.Bott
         parent.animationDelegate.onAnimationStart();
         UI.post(EmojiStatusSelectorEmojiPage.this::onSetStatusAnimationFinish, 180L);
       }
+
+      @Override
+      public void buildMenuStickerPreview (ArrayList<StickerPreviewView.MenuItem> menuItems, @NonNull TGStickerObj sticker) {
+        if (!parent.isPickMode()) {
+          super.buildMenuStickerPreview(menuItems, sticker);
+        }
+      }
     };
     emojiCustomListController.setArguments(emojiCustomListLayout);
     emojiCustomListController.initWithFakeViews(customRecyclerView = recyclerView);
@@ -193,6 +204,11 @@ public class EmojiStatusSelectorEmojiPage extends BottomSheetViewController.Bott
 
   @Override
   public boolean onSetEmojiStatus (@Nullable View view, TGStickerObj sticker, TdApi.EmojiStatus emojiStatus) {
+    if (parent.isPickMode()) {
+      parent.hidePopupWindow(true);
+      parent.pickListener.runWithData(sticker.getCustomEmojiId());
+      return true;
+    }
     tdlib.send(new TdApi.SetEmojiStatus(emojiStatus), tdlib.typedOkHandler());
     parent.hidePopupWindow(true);
     if (view == null) return true;
@@ -444,7 +460,10 @@ public class EmojiStatusSelectorEmojiPage extends BottomSheetViewController.Bott
 
   @Override
   public CharSequence getName () {
-    return Lang.getString(inEmojiSelectMode ? R.string.FilterByEmoji : R.string.SelectEmojiStatus);
+    if (inEmojiSelectMode) {
+      return Lang.getString(R.string.FilterByEmoji);
+    }
+    return Lang.getString(parent.isPickMode() ? R.string.SelectQuickReactionEmoji : R.string.SelectEmojiStatus);
   }
 
   @Override
@@ -655,13 +674,27 @@ public class EmojiStatusSelectorEmojiPage extends BottomSheetViewController.Bott
     private final ViewController<?> parent;
     private final FrameLayout foregroundView;
     private final AnimationsEmojiStatusSetDelegate animationDelegate;
+    private final RunnableData<Long> pickListener;
 
     public Wrapper (Context context, Tdlib tdlib, ViewController<?> parent, AnimationsEmojiStatusSetDelegate delegate) {
+      this(context, tdlib, parent, delegate, null);
+    }
+
+    public Wrapper (Context context, Tdlib tdlib, ViewController<?> parent, RunnableData<Long> pickListener) {
+      this(context, tdlib, parent, null, pickListener);
+    }
+
+    private Wrapper (Context context, Tdlib tdlib, ViewController<?> parent, AnimationsEmojiStatusSetDelegate delegate, RunnableData<Long> pickListener) {
       super(context, tdlib);
       this.parent = parent;
       this.animationDelegate = delegate;
+      this.pickListener = pickListener;
       fragment = new EmojiStatusSelectorEmojiPage(context, tdlib, this);
       foregroundView = new FrameLayout(context);
+    }
+
+    private boolean isPickMode () {
+      return pickListener != null;
     }
 
     @Override

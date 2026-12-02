@@ -96,6 +96,7 @@ import org.thunderdog.challegram.widget.PageBlockView;
 import org.thunderdog.challegram.widget.PageBlockWrapView;
 import org.thunderdog.challegram.widget.ProgressComponentView;
 import org.thunderdog.challegram.widget.RadioView;
+import org.thunderdog.challegram.widget.ReactionAddView;
 import org.thunderdog.challegram.widget.ReactionCheckboxSettingsView;
 import org.thunderdog.challegram.widget.ScalableTextView;
 import org.thunderdog.challegram.widget.SeparatorView;
@@ -1595,6 +1596,10 @@ public class SettingsAdapter extends RecyclerView.Adapter<SettingHolder> impleme
       }
       case ListItem.TYPE_REACTION_CHECKBOX: {
         setReaction(item, position, (ReactionCheckboxSettingsView) holder.itemView, false);
+        break;
+      }
+      case ListItem.TYPE_REACTION_ADD: {
+        ((ReactionAddView) holder.itemView).set(item.getString(), item.isSelected());
         break;
       }
       case ListItem.TYPE_EMBED_STICKER: {

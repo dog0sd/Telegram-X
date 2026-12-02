@@ -86,6 +86,10 @@ public class TGReaction {
     return type.getConstructor() == TdApi.ReactionTypeCustomEmoji.CONSTRUCTOR;
   }
 
+  public long getCustomEmojiSetId () {
+    return customReaction != null ? customReaction.setId : 0;
+  }
+
   public String getTitle () {
     return emojiReaction != null ? emojiReaction.title : "";
   }

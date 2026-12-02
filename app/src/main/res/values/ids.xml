@@ -1148,6 +1148,7 @@
   <item type="id" name="btn_resetNotifications" />
 
   <item type="id" name="btn_quick_reaction" />
+  <item type="id" name="btn_quickReactionChooseEmoji" />
   <item type="id" name="btn_big_reactions" />
   <item type="id" name="btn_bigReactionsChats" />
   <item type="id" name="btn_bigReactionsChannels" />

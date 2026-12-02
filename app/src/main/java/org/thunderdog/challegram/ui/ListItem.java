@@ -165,6 +165,8 @@ public class ListItem {
   public static final int TYPE_HEADER_WITH_TEXT_BUTTON = 143;
   public static final int TYPE_HEADER_WITH_CHECKBOX = 144;
 
+  public static final int TYPE_REACTION_ADD = 145;
+
   public static final int TYPE_CHAT_EMPTY = 1000;
   public static final int TYPE_MESSAGE = 1001;
   public static final int TYPE_MESSAGE_MEDIA = 1002;

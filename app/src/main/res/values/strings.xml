@@ -2124,6 +2124,8 @@
   <string name="QuickReactionsLimit">Reached the limit of quick reactions</string>
   <string name="QuickReaction">Quick Reaction</string>
   <string name="QuickReactionDisabled">Disabled</string>
+  <string name="QuickReactionChooseEmoji">Any emoji</string>
+  <string name="SelectQuickReactionEmoji">Select Quick Reaction</string>
   <string name="BigReactionsInfo">Big reactions are interactive buttons under messages presenting each reaction</string>
   <string name="ReactionAvatarsInfo">When limited, avatars display only in scenarios when you are likely to recognise the user.</string>
   <string name="BigReactions">Big Reactions</string>

@@ -36,6 +36,7 @@ import org.thunderdog.challegram.data.TGReaction;
 import org.thunderdog.challegram.navigation.ReactionsOverlayView;
 import org.thunderdog.challegram.telegram.ChatListener;
 import org.thunderdog.challegram.telegram.Tdlib;
+import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Screen;
@@ -60,6 +61,7 @@ public class EditEnabledReactionsController extends EditBaseController<EditEnabl
 
   public static final int TYPE_ENABLED_REACTIONS = 0;
   public static final int TYPE_QUICK_REACTION = 1;
+  private static final int MAX_QUICK_REACTIONS = 4;
 
   public static class Args {
     public TdApi.Chat chat;
@@ -250,12 +252,12 @@ public class EditEnabledReactionsController extends EditBaseController<EditEnabl
       @Override
       public int getSpanSize (int position) {
         int type = adapter.getItemViewType(position);
-        return (type == ListItem.TYPE_REACTION_CHECKBOX) ? 1 : 4;
+        return (type == ListItem.TYPE_REACTION_CHECKBOX || type == ListItem.TYPE_REACTION_ADD) ? 1 : 4;
       }
     });
 
     GridSpacingItemDecoration decoration = new GridSpacingItemDecoration(4, Screen.dp(3f), true, true, true);
-    decoration.setNeedDraw(true, ListItem.TYPE_REACTION_CHECKBOX);
+    decoration.setNeedDraw(true, ListItem.TYPE_REACTION_CHECKBOX, ListItem.TYPE_REACTION_ADD);
     decoration.setDrawColorId(ColorId.filling);
     decoration.setSpanSizeLookup(manager.getSpanSizeLookup());
     recyclerView.addItemDecoration(decoration);
@@ -346,22 +348,16 @@ public class EditEnabledReactionsController extends EditBaseController<EditEnabl
         }
       }
     }
+    if (type == TYPE_QUICK_REACTION) {
+      for (String reactionKey : quickReactions) {
+        TdApi.ReactionType reactionType = TD.toReactionType(reactionKey);
+        if (reactionType.getConstructor() == TdApi.ReactionTypeCustomEmoji.CONSTRUCTOR && tdlib.getReaction(reactionType) != null) {
+          items.add(new ListItem(ListItem.TYPE_REACTION_CHECKBOX, R.id.btn_enabledReactionsCheckboxGroup, 0, reactionKey, false));
+        }
+      }
+      items.add(new ListItem(ListItem.TYPE_REACTION_ADD, R.id.btn_quickReactionChooseEmoji, 0, R.string.QuickReactionChooseEmoji, needPremiumRestriction()));
+    }
     items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-
-    /* TODO: custom reactions
-    List<TGReaction> premiumReactions = tdlib.getOnlyPremiumReactions();
-    if (!premiumReactions.isEmpty()) {
-      if (!needPremiumRestriction()) {
-        items.add(new ListItem(ListItem.TYPE_HEADER, R.id.reactions_premium_locked, 0, R.string.PremiumReactions));
-      } else {
-        items.add(new ListItem(ListItem.TYPE_HEADER_WITH_ACTION, R.id.reactions_premium_locked, R.drawable.baseline_lock_16, R.string.PremiumReactions));
-      }
-      items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
-      for (TGReaction reaction : premiumReactions) {
-        items.add(new ListItem(ListItem.TYPE_REACTION_CHECKBOX, R.id.btn_enabledReactionsCheckboxGroup, 0, reaction.reaction.reaction, false));
-      }
-      items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
-    }*/
 
     adapter.setItems(items, true);
   }
@@ -424,6 +420,11 @@ public class EditEnabledReactionsController extends EditBaseController<EditEnabl
 
     if (viewId == R.id.reactions_premium_locked && needPremiumRestriction()) {
       showPremiumLockTooltip(v);
+    }
+
+    if (viewId == R.id.btn_quickReactionChooseEmoji) {
+      chooseCustomQuickReaction(v);
+      return;
     }
 
     if (viewId == R.id.reactions_enabled) {
@@ -506,7 +507,7 @@ public class EditEnabledReactionsController extends EditBaseController<EditEnabl
           case TYPE_QUICK_REACTION: {
             if (!quickReactions.remove(tgReaction.key)) {
               if (!needPremiumRestriction()|| !tgReaction.isPremium()) {
-                if (quickReactions.size() < 4) {
+                if (quickReactions.size() < MAX_QUICK_REACTIONS) {
                   checked = true;
                   quickReactions.add(tgReaction.key);
                 } else {
@@ -518,6 +519,9 @@ public class EditEnabledReactionsController extends EditBaseController<EditEnabl
             }
             updateQuickReactionsSettings();
 
+            if (tgReaction.isCustom() && !checked) {
+              buildCells();
+            }
             toggleItem.setSelected(isToggleSelected());
 
             adapter.updateAllValuedSettingsById(R.id.btn_enabledReactionsCheckboxGroup);
@@ -617,6 +621,30 @@ public class EditEnabledReactionsController extends EditBaseController<EditEnabl
 
   public void unsubscribeFromUpdates (long chatId) {
     tdlib.listeners().unsubscribeFromChatUpdates(chatId, this);
+  }
+
+  private void chooseCustomQuickReaction (View v) {
+    if (tdlib.ui().showPremiumAlert(this, v, TdlibUi.PremiumFeature.CUSTOM_EMOJI_QUICK_REACTION)) {
+      return;
+    }
+    if (quickReactions.size() >= MAX_QUICK_REACTIONS) {
+      showQuickReactionsLimit(v);
+    } else {
+      new EmojiStatusSelectorEmojiPage.Wrapper(context(), tdlib, this, this::addCustomQuickReaction).show();
+    }
+  }
+
+  private void addCustomQuickReaction (long customEmojiId) {
+    final String reactionKey = TD.makeReactionKey(new TdApi.ReactionTypeCustomEmoji(customEmojiId));
+    if (quickReactions.contains(reactionKey) || quickReactions.size() >= MAX_QUICK_REACTIONS) {
+      return;
+    }
+    quickReactions.add(reactionKey);
+    updateQuickReactionsSettings();
+    tdlib.ensureReactionsAvailable(new String[] {reactionKey}, ignored -> executeOnUiThreadOptional(() -> {
+      buildCells();
+      adapter.updateValuedSettingById(R.id.btn_quick_reaction_enabled);
+    }));
   }
 
   private void updateQuickReactionsSettings () {

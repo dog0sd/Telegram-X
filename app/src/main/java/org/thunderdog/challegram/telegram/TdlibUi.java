@@ -8017,7 +8017,8 @@ public class TdlibUi extends Handler {
     PremiumFeature.RESTRICT_VOICE_AND_VIDEO_MESSAGES,
     PremiumFeature.CUSTOM_EMOJI,
     PremiumFeature.NEW_CHATS_PRIVACY,
-    PremiumFeature.SPEECH_RECOGNITION
+    PremiumFeature.SPEECH_RECOGNITION,
+    PremiumFeature.CUSTOM_EMOJI_QUICK_REACTION
   })
   public @interface PremiumFeature {
     int
@@ -8025,7 +8026,8 @@ public class TdlibUi extends Handler {
       RESTRICT_VOICE_AND_VIDEO_MESSAGES = 2,
       CUSTOM_EMOJI = 3,
       NEW_CHATS_PRIVACY = 4,
-      SPEECH_RECOGNITION = 5;
+      SPEECH_RECOGNITION = 5,
+      CUSTOM_EMOJI_QUICK_REACTION = 6;
   }
 
   @Retention(RetentionPolicy.SOURCE)
@@ -8064,6 +8066,9 @@ public class TdlibUi extends Handler {
         break;
       case PremiumFeature.SPEECH_RECOGNITION:
         stringRes = R.string.PremiumRequiredTranscription;
+        break;
+      case PremiumFeature.CUSTOM_EMOJI_QUICK_REACTION:
+        stringRes = R.string.PremiumReactionsLocked;
         break;
       default:
         throw new IllegalStateException();

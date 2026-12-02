@@ -232,9 +232,8 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
         } else {
           Log.i("WTF_DEBUG", "Can't load sticker");
         }
-        if (isClassicEmojiReaction || state.chosenReactions.contains(TD.makeReactionKey(reaction.type)) || !state.isPremium) {
-          emojiItems.add(new MediaStickersAdapter.StickerItem(MediaStickersAdapter.StickerHolder.TYPE_STICKER, stickerObj));
-        } else {
+        emojiItems.add(new MediaStickersAdapter.StickerItem(MediaStickersAdapter.StickerHolder.TYPE_STICKER, stickerObj));
+        if (!isClassicEmojiReaction && state.isPremium && !state.chosenReactions.contains(TD.makeReactionKey(reaction.type))) {
           emojiItemsCustom.add(new MediaStickersAdapter.StickerItem(MediaStickersAdapter.StickerHolder.TYPE_STICKER, stickerObj));
         }
       }
@@ -245,7 +244,7 @@ public class ReactionsPickerController extends ViewController<MessageOptionsPage
       pack.setStartIndex(emojiItems.size());
       pack.setIsDefaultEmoji();
 
-      emojiPacks.get(0).setSize(reactions.length - emojiItemsCustom.size());
+      emojiPacks.get(0).setSize(reactions.length);
 
       emojiPacks.add(pack);
       emojiItems.add(new MediaStickersAdapter.StickerItem(MediaStickersAdapter.StickerHolder.TYPE_HEADER, pack));

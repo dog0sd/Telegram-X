@@ -139,7 +139,6 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.Arrays;
-import java.util.Collections;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -9176,102 +9175,29 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
   }
 
   public final TdApi.AvailableReaction[] getMessageAvailableReactions () {
-    boolean hasPremium = tdlib.hasPremium();
     TdApi.AvailableReactions availableReactions = messageAvailableReactions;
     if (availableReactions == null)
       return null;
-    Set<String> addedReactions = new HashSet<>();
-    List<TdApi.AvailableReaction> reactions = new ArrayList<>();
-    for (TdApi.AvailableReaction reaction : availableReactions.popularReactions) {
-      if (TdExt.isUnsupported(reaction.type))
-        continue;
-      if ((!reaction.needsPremium || hasPremium) && addedReactions.add(TD.makeReactionKey(reaction.type))) {
-        reactions.add(reaction);
-      }
-    }
-    for (TdApi.AvailableReaction reaction : availableReactions.topReactions) {
-      if (TdExt.isUnsupported(reaction.type))
-        continue;
-      if ((!reaction.needsPremium || hasPremium) && addedReactions.add(TD.makeReactionKey(reaction.type))) {
-        reactions.add(reaction);
-      }
-    }
-    for (TdApi.AvailableReaction reaction : availableReactions.recentReactions) {
-      if (TdExt.isUnsupported(reaction.type))
-        continue;
-      if ((!reaction.needsPremium || hasPremium) && addedReactions.add(TD.makeReactionKey(reaction.type))) {
-        reactions.add(reaction);
-      }
-    }
-    if (reactions.isEmpty()) {
-      return null;
-    }
-    List<TdApi.AvailableReaction> sortedReactions = new ArrayList<>(reactions);
-    Set<String> activeEmojiReactions = tdlib.getActiveEmojiReactions();
-    if (activeEmojiReactions != null && !activeEmojiReactions.isEmpty()) {
-      Collections.sort(sortedReactions, (a, b) -> {
-        int aPriority = getPriority(a.type);
-        int bPriority = getPriority(b.type);
-        if (aPriority != bPriority) {
-          return aPriority < bPriority ? -1 : 1;
+    final boolean hasPremium = tdlib.hasPremium();
+    final Set<String> addedReactions = new HashSet<>();
+    final Set<String> chosenReactions = messageReactions.getChosen();
+    final List<TdApi.AvailableReaction> chosen = new ArrayList<>();
+    final List<TdApi.AvailableReaction> reactions = new ArrayList<>();
+    final List<TdApi.AvailableReaction> paidReactions = new ArrayList<>();
+    for (TdApi.AvailableReaction[] group : new TdApi.AvailableReaction[][] {availableReactions.topReactions, availableReactions.recentReactions, availableReactions.popularReactions}) {
+      for (TdApi.AvailableReaction reaction : group) {
+        if (TdExt.isUnsupported(reaction.type) || (reaction.needsPremium && !hasPremium) || !addedReactions.add(TD.makeReactionKey(reaction.type)))
+          continue;
+        if (chosenReactions.contains(TD.makeReactionKey(reaction.type))) {
+          chosen.add(reaction);
+        } else {
+          (reaction.type.getConstructor() == TdApi.ReactionTypePaid.CONSTRUCTOR ? paidReactions : reactions).add(reaction);
         }
-        if (a.type.getConstructor() == TdApi.ReactionTypeEmoji.CONSTRUCTOR) {
-          String aEmoji = ((TdApi.ReactionTypeEmoji) a.type).emoji;
-          String bEmoji = ((TdApi.ReactionTypeEmoji) b.type).emoji;
-          int aIndex = ArrayUtils.indexOf(activeEmojiReactions, aEmoji);
-          int bIndex = ArrayUtils.indexOf(activeEmojiReactions, bEmoji);
-          boolean aAvailable = aIndex != -1;
-          boolean bAvailable = bIndex != -1;
-          if (aAvailable != bAvailable) {
-            return aAvailable ? -1 : 1;
-          }
-          if (aIndex != bIndex) {
-            return aIndex < bIndex ? -1 : 1;
-          }
-        }
-        return 0;
-      });
-    }
-    return prioritizeElements(sortedReactions.toArray(new TdApi.AvailableReaction[0]), messageReactions.getChosen());
-  }
-
-  private static int getPriority (TdApi.ReactionType type) {
-    switch (type.getConstructor()) {
-      case TdApi.ReactionTypePaid.CONSTRUCTOR:
-        return 0;
-      case TdApi.ReactionTypeEmoji.CONSTRUCTOR:
-        return 1;
-      case TdApi.ReactionTypeCustomEmoji.CONSTRUCTOR:
-        return 2;
-      default:
-        Td.assertReactionType_43844388();
-        throw Td.unsupported(type);
-    }
-  }
-
-  private static TdApi.AvailableReaction[] prioritizeElements(TdApi.AvailableReaction[] inputArray, Set<String> set) {
-    if (inputArray == null) {
-      return null;
-    }
-
-    List<TdApi.AvailableReaction> resultList = new ArrayList<>();
-
-    for (TdApi.AvailableReaction element : inputArray) {
-      if (set.contains(TD.makeReactionKey(element.type))) {
-        resultList.add(element);
       }
     }
-
-    for (TdApi.AvailableReaction element : inputArray) {
-      if (!set.contains(TD.makeReactionKey(element.type))) {
-        resultList.add(element);
-      }
-    }
-
-    TdApi.AvailableReaction[] resultArray = new TdApi.AvailableReaction[resultList.size()];
-    resultList.toArray(resultArray);
-
-    return resultArray;
+    chosen.addAll(paidReactions);
+    chosen.addAll(reactions);
+    return chosen.isEmpty() ? null : chosen.toArray(new TdApi.AvailableReaction[0]);
   }
 
   public final boolean needShowReactionPopupPicker () {
@@ -9344,8 +9270,12 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     }
   }
 
-  private boolean canSendReaction (TdApi.ReactionType reactionType) {
-    return canBeReacted() && !tdlib.isSelfChat(msg.chatId) && Td.isAvailable(messageAvailableReactions, reactionType);
+  private boolean canSendQuickReaction (TdApi.ReactionType reactionType) {
+    return canBeReacted() && !tdlib.isSelfChat(msg.chatId) && (Td.isAvailable(messageAvailableReactions, reactionType) || isCustomEmojiReactionAllowed(reactionType));
+  }
+
+  private boolean isCustomEmojiReactionAllowed (TdApi.ReactionType reactionType) {
+    return reactionType.getConstructor() == TdApi.ReactionTypeCustomEmoji.CONSTRUCTOR && tdlib.hasPremium() && isCustomEmojiReactionsAvailable();
   }
 
   private void computeQuickButtons () {
@@ -9390,7 +9320,7 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     for (int a = 0; a < quickReactions.length; a++) {
       final String reactionString = quickReactions[a];
       TdApi.ReactionType reactionType = TD.toReactionType(reactionString);
-      final boolean canReact = canSendReaction(reactionType);
+      final boolean canReact = canSendQuickReaction(reactionType);
       final TGReaction reactionObj = tdlib.getReaction(reactionType);
       if (reactionObj != null && canReact) {
         final TGReaction.ReactionDrawable reactionDrawable = new TGReaction.ReactionDrawable(reactionObj, Screen.dp(48), Screen.dp(48));

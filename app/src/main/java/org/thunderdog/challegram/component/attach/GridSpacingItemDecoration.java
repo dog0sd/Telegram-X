@@ -52,11 +52,21 @@ public class GridSpacingItemDecoration extends RecyclerView.ItemDecoration {
   }
 
   private boolean needDraw;
-  private int viewType, colorId;
+  private int[] viewTypes;
+  private int colorId;
 
-  public void setNeedDraw (boolean needDraw, int viewType) {
+  public void setNeedDraw (boolean needDraw, int... viewTypes) {
     this.needDraw = needDraw;
-    this.viewType = viewType;
+    this.viewTypes = viewTypes;
+  }
+
+  private boolean isDrawnViewType (int viewType) {
+    for (int drawnViewType : viewTypes) {
+      if (drawnViewType == viewType) {
+        return true;
+      }
+    }
+    return false;
   }
 
   public void setDrawColorId (@ColorId int colorId) {
@@ -87,7 +97,7 @@ public class GridSpacingItemDecoration extends RecyclerView.ItemDecoration {
         if (holder == null) {
           continue;
         }
-        if (holder.getItemViewType() == viewType) {
+        if (isDrawnViewType(holder.getItemViewType())) {
           if (!foundTop) {
             currentTop = view.getTop() - manager.getTopDecorationHeight(view);
             foundTop = true;
