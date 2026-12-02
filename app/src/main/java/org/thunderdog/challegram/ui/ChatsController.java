@@ -90,6 +90,7 @@ import org.thunderdog.challegram.telegram.TdlibChatList;
 import org.thunderdog.challegram.telegram.TdlibChatListSlice;
 import org.thunderdog.challegram.telegram.TdlibContactManager;
 import org.thunderdog.challegram.telegram.TdlibCounter;
+import org.thunderdog.challegram.telegram.TdlibForumTopicManager;
 import org.thunderdog.challegram.telegram.TdlibMessageViewer;
 import org.thunderdog.challegram.telegram.TdlibSettingsManager;
 import org.thunderdog.challegram.telegram.TdlibThread;
@@ -137,7 +138,7 @@ import tgx.td.Td;
 
 public class ChatsController extends TelegramViewController<ChatsController.Arguments> implements Menu,
   View.OnClickListener, View.OnLongClickListener, ChatsRecyclerView.LoadMoreCallback,
-  ChatListener, ConnectionListener, MessageListener, MessageEditListener, NotificationSettingsListener,
+  ChatListener, ConnectionListener, MessageListener, MessageEditListener, NotificationSettingsListener, TdlibForumTopicManager.UnreadStateListener,
   TdlibCache.SupergroupDataChangeListener, TdlibCache.BasicGroupDataChangeListener, TdlibCache.UserDataChangeListener, TdlibCache.SecretChatDataChangeListener,
   ChatListListener,
   RecyclerViewProvider,
@@ -610,6 +611,7 @@ public class ChatsController extends TelegramViewController<ChatsController.Argu
 
     tdlib.listeners().subscribeForGlobalUpdates(this);
     tdlib.cache().subscribeForGlobalUpdates(this);
+    tdlib.topics().addUnreadStateListener(this);
 
     Settings.instance().addChatListModeListener(this);
     TGLegacyManager.instance().addEmojiListener(this);
@@ -2137,7 +2139,7 @@ public class ChatsController extends TelegramViewController<ChatsController.Argu
     int highlightMode;
     Object shareItem = pickerDelegate != null ? pickerDelegate.getShareItem() : null;
     TdlibUi.ChatOpenParameters params;
-    if ((highlightMode = MessagesManager.getAnchorHighlightMode(tdlib.id(), chat, null)) != MessagesManager.HIGHLIGHT_MODE_NONE) {
+    if (!tdlib.isForum(chat.id) && (highlightMode = MessagesManager.getAnchorHighlightMode(tdlib.id(), chat, null)) != MessagesManager.HIGHLIGHT_MODE_NONE) {
       params = new TdlibUi.ChatOpenParameters().shareItem(shareItem).highlightMessage(highlightMode, MessagesManager.getAnchorMessageId(tdlib.id(), chat, null, highlightMode));
     } else {
       params = new TdlibUi.ChatOpenParameters().shareItem(shareItem);
@@ -2736,6 +2738,7 @@ public class ChatsController extends TelegramViewController<ChatsController.Argu
     tdlib.settings().removeUserPreferenceChangeListener(this);
     tdlib.listeners().unsubscribeFromGlobalUpdates(this);
     tdlib.cache().unsubscribeFromGlobalUpdates(this);
+    tdlib.topics().removeUnreadStateListener(this);
     list.performDestroy();
     TGLegacyManager.instance().removeEmojiListener(this);
     tdlib.contacts().removeListener(this);
@@ -2841,6 +2844,15 @@ public class ChatsController extends TelegramViewController<ChatsController.Argu
     runOnUiThreadOptional(() -> {
       if (chatsView != null) {
         chatsView.updateChatUnreadReactionCount(chatId, unreadReactionCount);
+      }
+    });
+  }
+
+  @Override
+  public void onForumUnreadStateChanged (long chatId) {
+    runOnUiThreadOptional(() -> {
+      if (chatsView != null) {
+        chatsView.updateForumUnreadState(chatId);
       }
     });
   }

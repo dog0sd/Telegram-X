@@ -35,6 +35,12 @@ import tgx.td.ChatId;
 public class ChatHeaderView extends ComplexHeaderView {
   public interface Callback {
     void onChatHeaderClick ();
+    default boolean onChatHeaderSlideOffPrepare () {
+      return false;
+    }
+    default void onChatHeaderSlideOffStart (MotionEvent event) { }
+    default void onChatHeaderSlideOffMovement (MotionEvent event) { }
+    default void onChatHeaderSlideOffFinish (MotionEvent event, boolean apply) { }
   }
 
   private Callback callback;
@@ -64,13 +70,57 @@ public class ChatHeaderView extends ComplexHeaderView {
     }
   }
 
+  private CharSequence forcedTitle;
+
+  public void setForcedTitle (CharSequence title) {
+    if (!StringUtils.equalsOrBothEmpty(forcedTitle, title)) {
+      this.forcedTitle = title;
+      if (!StringUtils.isEmpty(title)) {
+        setTitle(title.toString());
+      }
+      invalidate();
+    }
+  }
+
+  private boolean chatStatusEnabled = true;
+  private @Nullable TdApi.MessageTopic chatStatusTopic;
+
+  public void setChatStatusEnabled (boolean enabled) {
+    this.chatStatusEnabled = enabled;
+  }
+
+  public void setChatStatusTopic (@Nullable TdApi.MessageTopic topic) {
+    this.chatStatusTopic = topic;
+  }
+
+  private long forcedEmojiId;
+
+  public void setForcedEmoji (long customEmojiId) {
+    if (forcedEmojiId != customEmojiId) {
+      forcedEmojiId = customEmojiId;
+      if (tdlib != null) {
+        setEmojiStatus(forcedEmojiUser());
+      }
+    }
+  }
+
+  private @Nullable TdApi.User forcedEmojiUser () {
+    if (forcedEmojiId == 0) {
+      return null;
+    }
+    TdApi.User user = new TdApi.User();
+    user.isPremium = true;
+    user.emojiStatus = new TdApi.EmojiStatus(new TdApi.EmojiStatusTypeCustomEmoji(forcedEmojiId), 0);
+    return user;
+  }
+
   public void setCallback (Callback callback) {
     this.callback = callback;
   }
 
   @Override
   protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
-    setMeasuredDimension(widthMeasureSpec, HeaderView.getSize(scaleFactor != 0f, true));
+    super.onMeasure(widthMeasureSpec, MeasureSpec.makeMeasureSpec(HeaderView.getSize(scaleFactor != 0f, true), MeasureSpec.EXACTLY));
   }
 
   @Override
@@ -85,9 +135,49 @@ public class ChatHeaderView extends ComplexHeaderView {
     }
   }
 
+  private float touchDownY;
+  private boolean inSlideOff;
+
   @Override
   public boolean onTouchEvent (MotionEvent e) {
-    return callback != null && super.onTouchEvent(e);
+    if (callback == null) {
+      return false;
+    }
+    switch (e.getActionMasked()) {
+      case MotionEvent.ACTION_DOWN:
+        touchDownY = e.getY();
+        break;
+      case MotionEvent.ACTION_MOVE:
+        if (!inSlideOff && e.getY() - touchDownY > Screen.getTouchSlop() && callback.onChatHeaderSlideOffPrepare()) {
+          startSlideOff(e);
+        }
+        if (inSlideOff) {
+          callback.onChatHeaderSlideOffMovement(e);
+          return true;
+        }
+        break;
+      case MotionEvent.ACTION_UP:
+      case MotionEvent.ACTION_CANCEL:
+        if (inSlideOff) {
+          inSlideOff = false;
+          callback.onChatHeaderSlideOffFinish(e, e.getActionMasked() == MotionEvent.ACTION_UP);
+          return true;
+        }
+        break;
+    }
+    return super.onTouchEvent(e);
+  }
+
+  private void startSlideOff (MotionEvent e) {
+    inSlideOff = true;
+    if (getParent() != null) {
+      getParent().requestDisallowInterceptTouchEvent(true);
+    }
+    MotionEvent cancel = MotionEvent.obtain(e);
+    cancel.setAction(MotionEvent.ACTION_CANCEL);
+    super.onTouchEvent(cancel);
+    cancel.recycle();
+    callback.onChatHeaderSlideOffStart(e);
   }
 
   public void setChat (Tdlib tdlib, TdApi.Chat chat, @Nullable ThreadInfo messageThread) {
@@ -111,11 +201,15 @@ public class ChatHeaderView extends ComplexHeaderView {
       setUseRedHighlight(false);
       attachChatStatus(messageThread.getChatId(), messageThread.getMessageTopicId());
     } else {
-      setEmojiStatus(tdlib.isSelfChat(chat) ? null : tdlib.chatUser(chat));
-      setText(tdlib.chatTitle(chat), !StringUtils.isEmpty(forcedSubtitle) ? forcedSubtitle : tdlib.status().chatStatus(chat));
+      setEmojiStatus(forcedEmojiId != 0 ? forcedEmojiUser() : tdlib.isSelfChat(chat) ? null : tdlib.chatUser(chat));
+      setText(!StringUtils.isEmpty(forcedTitle) ? forcedTitle.toString() : tdlib.chatTitle(chat), !StringUtils.isEmpty(forcedSubtitle) ? forcedSubtitle : tdlib.status().chatStatus(chat));
       setExpandedSubtitle(tdlib.status().chatStatusExpanded(chat));
       setUseRedHighlight(tdlib.isRedTeam(chat.id));
-      attachChatStatus(chat.id, null);
+      if (chatStatusEnabled) {
+        attachChatStatus(chat.id, chatStatusTopic);
+      } else {
+        removeChatStatus();
+      }
     }
   }
 

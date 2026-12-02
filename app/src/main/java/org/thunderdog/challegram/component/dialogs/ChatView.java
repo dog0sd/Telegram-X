@@ -312,7 +312,7 @@ public class ChatView extends BaseView implements TdlibSettingsManager.Preferenc
     return Screen.dp(getAvatarSizeDp(chatListMode));
   }
 
-  private static int getAvatarTop (int chatListMode) {
+  public static int getAvatarTop (int chatListMode) {
     switch (chatListMode) {
       case Settings.CHAT_MODE_3LINE_BIG:
         return Screen.dp(11f);
@@ -355,7 +355,7 @@ public class ChatView extends BaseView implements TdlibSettingsManager.Preferenc
     }
   }
 
-  private static int getSingleLineOffset (int chatListMode) {
+  public static int getSingleLineOffset (int chatListMode) {
     return Screen.dp(chatListMode == Settings.CHAT_MODE_3LINE ? 2f : 2f);
   }
 
@@ -381,7 +381,7 @@ public class ChatView extends BaseView implements TdlibSettingsManager.Preferenc
     }
   }
 
-  private static int getMuteTop (int chatListMode) {
+  public static int getMuteTop (int chatListMode) {
     switch (chatListMode) {
       case Settings.CHAT_MODE_3LINE:
       case Settings.CHAT_MODE_3LINE_BIG:

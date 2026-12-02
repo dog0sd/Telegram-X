@@ -20,6 +20,7 @@ import android.app.DatePickerDialog;
 import android.content.Context;
 import android.content.DialogInterface;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.content.pm.PackageManager;
 import android.content.res.Configuration;
 import android.graphics.BitmapFactory;
@@ -55,6 +56,7 @@ import androidx.annotation.DrawableRes;
 import androidx.annotation.IdRes;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.widget.TextViewCompat;
 import androidx.annotation.StringRes;
 import androidx.annotation.UiThread;
 import androidx.collection.LongSparseArray;
@@ -94,6 +96,7 @@ import org.thunderdog.challegram.component.chat.ChatBottomBarView;
 import org.thunderdog.challegram.component.chat.ChatHeaderView;
 import org.thunderdog.challegram.component.chat.ChatSearchMembersView;
 import org.thunderdog.challegram.component.chat.CircleCounterBadgeView;
+import org.thunderdog.challegram.component.chat.ClosedTopicBannerView;
 import org.thunderdog.challegram.component.chat.CommandKeyboardLayout;
 import org.thunderdog.challegram.component.chat.CounterBadgeView;
 import org.thunderdog.challegram.component.chat.EmojiToneHelper;
@@ -116,6 +119,7 @@ import org.thunderdog.challegram.component.chat.SilentButton;
 import org.thunderdog.challegram.component.chat.StickerSuggestionAdapter;
 import org.thunderdog.challegram.component.chat.TdlibSingleUnreadReactionsManager;
 import org.thunderdog.challegram.component.chat.TopBarView;
+import org.thunderdog.challegram.component.chat.TopicSlideMenu;
 import org.thunderdog.challegram.component.chat.VoiceVideoButtonView;
 import org.thunderdog.challegram.component.chat.WebAppMenuButton;
 import org.thunderdog.challegram.component.chat.WallpaperAdapter;
@@ -144,10 +148,12 @@ import org.thunderdog.challegram.data.TGMessage;
 import org.thunderdog.challegram.data.TGMessageBotInfo;
 import org.thunderdog.challegram.data.TGMessageLocation;
 import org.thunderdog.challegram.data.TGMessageMedia;
+import org.thunderdog.challegram.data.TGTopic;
 import org.thunderdog.challegram.data.TGMessageSticker;
 import org.thunderdog.challegram.data.TGSwitchInline;
 import org.thunderdog.challegram.data.TGUser;
 import org.thunderdog.challegram.data.ThreadInfo;
+import org.thunderdog.challegram.data.TopicActions;
 import org.thunderdog.challegram.filegen.PhotoGenerationInfo;
 import org.thunderdog.challegram.filegen.VideoGenerationInfo;
 import org.thunderdog.challegram.helper.BotHelper;
@@ -203,6 +209,7 @@ import org.thunderdog.challegram.telegram.TGLegacyManager;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.telegram.TdlibAccount;
 import org.thunderdog.challegram.telegram.TdlibCache;
+import org.thunderdog.challegram.telegram.TdlibForumTopicManager;
 import org.thunderdog.challegram.telegram.TdlibManager;
 import org.thunderdog.challegram.telegram.TdlibSendQueue;
 import org.thunderdog.challegram.telegram.TdlibSettingsManager;
@@ -306,7 +313,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   ChatListener, NotificationSettingsListener, EmojiLayout.Listener,
   MessageThreadListener, TdlibSingleUnreadReactionsManager.UnreadSingleReactionListener,
   TdlibCache.SupergroupDataChangeListener, TdlibCache.BasicGroupDataChangeListener, TdlibCache.SecretChatDataChangeListener,
-  TdlibCache.UserDataChangeListener,
+  TdlibCache.UserDataChangeListener, TdlibCache.ChatMemberStatusChangeListener,
   TdlibCache.UserStatusChangeListener,
   TdlibSendQueue.PreparingListener,
   FactorAnimator.Target,
@@ -575,6 +582,201 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
   }
 
+  private TdlibForumTopicManager.Key headerTopicKey;
+  private String headerTopicName;
+  private TdApi.ForumTopicInfo headerTopic;
+  private final TdlibForumTopicManager.Observer headerTopicObserver = new TdlibForumTopicManager.Observer() {
+    @Override
+    public void onTopicFound (TdlibForumTopicManager.Key key, TdApi.ForumTopic topic, boolean inPlace) {
+      updateHeaderTopic(topic.info);
+      runOnUiThreadOptional(() -> {
+        manager.updateChatReadOutbox(topic.lastReadOutboxMessageId);
+        updateCounters(true);
+        applyTopicDraft(topic.draftMessage);
+      });
+    }
+
+    @Override
+    public void onTopicUpdated (TdlibForumTopicManager.Key key, TdApi.ForumTopic topic) {
+      runOnUiThreadOptional(() -> {
+        manager.updateChatReadOutbox(topic.lastReadOutboxMessageId);
+        updateCounters(true);
+        applyTopicDraft(topic.draftMessage);
+      });
+    }
+
+    @Override
+    public void onTopicInfoUpdated (TdlibForumTopicManager.Key key, TdApi.ForumTopicInfo topicInfo) {
+      updateHeaderTopic(topicInfo);
+    }
+
+    @Override
+    public void onTopicLoadFailed (TdlibForumTopicManager.Key key, TdApi.Error error) {
+      runOnUiThreadOptional(() -> UI.showError(error));
+    }
+  };
+
+  private void observeHeaderTopic () {
+    stopObservingHeaderTopic();
+    if (messageThread == null && messageTopicId instanceof TdApi.MessageTopicForum forumTopic && chat != null) {
+      headerTopicKey = new TdlibForumTopicManager.Key(chat.id, forumTopic.forumTopicId);
+      headerCell.setChatStatusTopic(forumTopic);
+      TdlibForumTopicManager.Entry entry = tdlib.topics().findAndObserve(headerTopicKey, headerTopicObserver);
+      if (entry != null) {
+        if (entry.value != null) {
+          applyHeaderTopic(entry.value.info);
+        }
+        tdlib.topics().refresh(headerTopicKey);
+      }
+    } else {
+      headerTopic = null;
+      headerTopicName = null;
+      headerCell.setChatStatusTopic(null);
+      headerCell.setForcedTitle(null);
+      headerCell.setForcedEmoji(0);
+    }
+    updateTopicClosedState(false);
+  }
+
+  private void stopObservingHeaderTopic () {
+    if (headerTopicKey != null) {
+      tdlib.topics().stopObserving(headerTopicKey, headerTopicObserver);
+      headerTopicKey = null;
+    }
+  }
+
+  private void applyHeaderTopic (TdApi.ForumTopicInfo info) {
+    headerTopic = info;
+    headerTopicName = info.name;
+    headerCell.setForcedTitle(info.name);
+    headerCell.setForcedEmoji(info.icon != null ? info.icon.customEmojiId : 0);
+    updateForcedSubtitle();
+    updateTopicClosedState(true);
+  }
+
+  private boolean isHeaderTopicRestricted () {
+    return messageThread == null && Tdlib.isForumTopicRestricted(headerTopic);
+  }
+
+  private boolean isTopicWriteBlocked () {
+    return isHeaderTopicRestricted() && tdlib.isForumTopicWriteBlocked(headerTopic);
+  }
+
+  private boolean canUseInputInClosedTopic () {
+    return isHeaderTopicRestricted() && !tdlib.isForumTopicWriteBlocked(headerTopic);
+  }
+
+  private @Nullable CharSequence topicWriteBlockedText () {
+    if (!isTopicWriteBlocked()) {
+      return null;
+    }
+    return Lang.getString(headerTopic.isGeneral && headerTopic.isHidden ? R.string.GeneralTopicHiddenByAdmins : R.string.TopicClosedByAdmins);
+  }
+
+  private void updateTopicClosedState (boolean animated) {
+    if (closedTopicBannerView == null || chat == null || bottomBar == null) {
+      return;
+    }
+    boolean showBanner = canUseInputInClosedTopic();
+    boolean hiddenGeneral = showBanner && headerTopic.isGeneral && headerTopic.isHidden;
+    closedTopicBannerView.setState(hiddenGeneral, showBanner && (hiddenGeneral ? tdlib.canToggleGeneralTopicHidden(headerTopic) : tdlib.canEditTopic(headerTopic)));
+    topBar.setItemVisible(closedTopicItem, showBanner, animated && isFocused());
+    updateBottomBar(animated);
+  }
+
+  private void reopenHeaderTopic () {
+    if (headerTopic == null || !tdlib.canEditTopic(headerTopic)) {
+      return;
+    }
+    tdlib.toggleForumTopicIsClosed(headerTopic.chatId, headerTopic.forumTopicId, false);
+  }
+
+  private void unhideHeaderGeneralTopic () {
+    if (headerTopic == null || !tdlib.canToggleGeneralTopicHidden(headerTopic)) {
+      return;
+    }
+    tdlib.toggleGeneralForumTopicIsHidden(headerTopic.chatId, false);
+  }
+
+  private TopicSlideMenu topicSlideMenu;
+
+  private boolean canSwitchTopics () {
+    return messageThread == null && headerTopic != null && chat != null && messageTopicId instanceof TdApi.MessageTopicForum && !inPreviewMode();
+  }
+
+  @Override
+  public boolean onChatHeaderSlideOffPrepare () {
+    return canSwitchTopics();
+  }
+
+  @Override
+  public void onChatHeaderSlideOffStart (MotionEvent event) {
+    removeTopicSlideMenu();
+    topicSlideMenu = new TopicSlideMenu(context, this, tdlib, chat.id, headerTopic.forumTopicId, menu -> {
+      if (menu == topicSlideMenu) {
+        removeTopicSlideMenu();
+      }
+    });
+    topicSlideMenu.setLayoutParams(new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    contentView.addView(topicSlideMenu);
+    topicSlideMenu.show(event.getRawX());
+  }
+
+  @Override
+  public void onChatHeaderSlideOffMovement (MotionEvent event) {
+    if (topicSlideMenu != null) {
+      topicSlideMenu.updatePointer(event.getRawX(), event.getRawY());
+    }
+  }
+
+  @Override
+  public void onChatHeaderSlideOffFinish (MotionEvent event, boolean apply) {
+    if (topicSlideMenu != null) {
+      TGTopic topic = topicSlideMenu.release(apply);
+      if (topic != null) {
+        switchToTopic(topic);
+      }
+    }
+  }
+
+  private void removeTopicSlideMenu () {
+    if (topicSlideMenu != null) {
+      topicSlideMenu.destroy();
+      contentView.removeView(topicSlideMenu);
+      topicSlideMenu = null;
+    }
+  }
+
+  private void switchToTopic (TGTopic topic) {
+    if (headerTopic == null || chat == null || isDestroyed()) {
+      return;
+    }
+    if (topic.forumTopicId() == headerTopic.forumTopicId) {
+      return;
+    }
+    MessagesController controller = new MessagesController(context, tdlib);
+    controller.setArguments(new Arguments(tdlib, openedFromChatList, chat, null, new TdApi.MessageTopicForum(topic.forumTopicId()), null));
+    controller.addOneShotFocusListener(controller::destroyPreviousStackItem);
+    navigateTo(controller);
+  }
+
+  private void updateHeaderTopic (TdApi.ForumTopicInfo info) {
+    runOnUiThreadOptional(() -> applyHeaderTopic(info));
+  }
+
+  public boolean startSearch () {
+    if (!manager.isReadyToSearch()) {
+      return false;
+    }
+    hideBottomHint();
+    openSearchMode();
+    return true;
+  }
+
+  private void openTopicInfo () {
+    TopicActions.openInfo(this, headerTopic.chatId, headerTopic.forumTopicId);
+  }
+
   private void updateMessageThreadSubtitle () {
     if (messageThread == null)
       return;
@@ -590,6 +792,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
       updateMessageThreadSubtitle();
     } else if (areScheduled) {
       headerCell.setForcedSubtitle(Lang.lowercase(Lang.getString(isSelfChat() ? R.string.Reminders : R.string.ScheduledMessages)));
+    } else if (messageTopicId instanceof TdApi.MessageTopicForum) {
+      String forumTitle = tdlib.chatTitle(getChatId());
+      headerCell.setForcedSubtitle(headerTopic != null && headerTopic.isClosed ? Lang.getString(R.string.TopicSubtitleClosed, forumTitle) : forumTitle);
     } else {
       headerCell.setForcedSubtitle(null);
     }
@@ -930,10 +1135,14 @@ public class MessagesController extends ViewController<MessagesController.Argume
       @Override
       public void onShowAllRequest (PinnedMessagesBar view) {
         MessagesController c = new MessagesController(context, tdlib);
-        c.setArguments(new Arguments(null, chat, null, null, new TdApi.SearchMessagesFilterPinned()));
+        Arguments args = new Arguments(null, chat, null, null, new TdApi.SearchMessagesFilterPinned());
+        args.messageTopicId = messageTopicId;
+        c.setArguments(args);
         navigateTo(c);
       }
     });
+    closedTopicBannerView = new ClosedTopicBannerView(context, this, this);
+    closedTopicItem = new CollapseListView.ViewItem(closedTopicBannerView, ClosedTopicBannerView.getViewHeight());
     pinnedMessagesItem = new CollapseListView.Item() {
       @Override
       public int getVisualHeight () {
@@ -953,6 +1162,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     topBar.initWithList(new CollapseListView.Item[] {
       // TODO voice chat bar
+      closedTopicItem,
       pinnedMessagesItem,
       requestsItem = new CollapseListView.ViewItem(requestsView, requestsViewHeight),
       liveLocationItem = new CollapseListView.ViewItem(liveLocationView, liveLocationHeight),
@@ -980,7 +1190,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
     mentionButton.setOnLongClickListener(v -> {
       long chatId = getChatId();
       if (chatId != 0 && !isDestroyed()) {
-        tdlib.send(new TdApi.ReadAllChatMentions(chatId), tdlib.typedOkHandler());
+        if (messageThread == null && messageTopicId instanceof TdApi.MessageTopicForum forumTopic) {
+          tdlib.send(new TdApi.ReadAllForumTopicMentions(chatId, forumTopic.forumTopicId), tdlib.typedOkHandler());
+        } else {
+          tdlib.send(new TdApi.ReadAllChatMentions(chatId), tdlib.typedOkHandler());
+        }
         return true;
       }
       return false;
@@ -1061,7 +1275,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
     reactionsButton.setOnLongClickListener(v -> {
       long chatId = getChatId();
       if (chatId != 0 && !isDestroyed()) {
-        tdlib.send(new TdApi.ReadAllChatReactions(chatId), tdlib.typedOkHandler());
+        if (messageThread == null && messageTopicId instanceof TdApi.MessageTopicForum forumTopic) {
+          tdlib.send(new TdApi.ReadAllForumTopicReactions(chatId, forumTopic.forumTopicId), tdlib.typedOkHandler());
+        } else {
+          tdlib.send(new TdApi.ReadAllChatReactions(chatId), tdlib.typedOkHandler());
+        }
         return true;
       }
       return false;
@@ -1867,7 +2085,17 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   @Nullable
   public TdApi.DraftMessage getDraftMessage () {
-    return messageThread != null ? messageThread.getDraft() : chat != null ? chat.draftMessage : null;
+    if (messageThread != null) {
+      return messageThread.getDraft();
+    }
+    if (chat != null) {
+      if (messageTopicId instanceof TdApi.MessageTopicForum) {
+        TdApi.ForumTopic forumTopic = tdlib.forumTopic(chat.id, messageTopicId);
+        return forumTopic != null ? forumTopic.draftMessage : null;
+      }
+      return chat.draftMessage;
+    }
+    return null;
   }
 
   public long getChatUserId () {
@@ -1941,6 +2169,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
           int index = ((ViewPagerController<?>) parent).getCurrentPagerItemPosition() == 1 ? 0 : 1;
           ((ViewPagerController<?>) parent).onPagerItemClick(index);
         }
+      } else if (messageThread == null && headerTopic != null) {
+        openTopicInfo();
       } else {
         if (messageThread != null && messageThread.getChatId() != messageThread.getContextChatId()) {
           TdApi.Chat contextChat = tdlib.chatSync(messageThread.getContextChatId());
@@ -2116,6 +2346,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
       }
     } else if (viewId == R.id.btn_chatAction) {
       processChatAction();
+    } else if (viewId == R.id.btn_reopenTopic) {
+      reopenHeaderTopic();
+    } else if (viewId == R.id.btn_toggleGeneralTopicHidden) {
+      unhideHeaderGeneralTopic();
     } else if (viewId == R.id.msg_emoji) {
       toggleEmojiKeyboard();
     } else if (viewId == R.id.msg_attach) {
@@ -2273,6 +2507,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
   @Override
   public void onMoreItemPressed (int id) {
     if (tdlib.ui().processLeaveButton(this, null, getChatId(), id, null)) {
+      return;
+    }
+    TdApi.ForumTopic forumTopic = messageThread == null && chat != null ? tdlib.forumTopic(chat.id, messageTopicId) : null;
+    if (forumTopic != null && TopicActions.isTopicAction(id)) {
+      TopicActions.perform(this, forumTopic, id, null);
       return;
     }
     if (id == R.id.btn_copyLink || id == R.id.btn_share) {
@@ -2481,7 +2720,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     public boolean areScheduled, openKeyboard;
 
     public final @Nullable ThreadInfo messageThread;
-    public final @Nullable TdApi.MessageTopic messageTopicId;
+    public @Nullable TdApi.MessageTopic messageTopicId;
 
     public Referrer referrer;
     public TdApi.InternalLinkTypeVideoChat videoChatOrLiveStreamInvitation;
@@ -2498,8 +2737,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
       this.chat = chat;
       this.messageThread = messageThread;
       this.messageTopicId = messageTopicId;
-      this.highlightMode = MessagesManager.getAnchorHighlightMode(tdlib.id(), chat, messageThread);
-      this.highlightMessageId = MessagesManager.getAnchorMessageId(tdlib.id(), chat, messageThread, highlightMode);
+      this.highlightMode = MessagesManager.getAnchorHighlightMode(tdlib, tdlib.id(), chat, messageThread, messageTopicId);
+      this.highlightMessageId = MessagesManager.getAnchorMessageId(tdlib, tdlib.id(), chat, messageThread, messageTopicId, highlightMode);
       this.searchFilter = filter;
 
       this.inPreviewMode = false;
@@ -2859,6 +3098,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       headerCell.setCallback(areScheduled ? null : this);
     }
     TdApi.Chat headerChat = messageThread != null ? tdlib.chatSync(messageThread.getContextChatId()) : null;
+    observeHeaderTopic();
     headerCell.setChat(tdlib, headerChat != null ? headerChat : chat, messageThread);
 
     if (inPreviewMode) {
@@ -2872,7 +3112,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
           }
           break;
         case PREVIEW_MODE_SEARCH:
-          manager.openSearch(chat, previewSearchQuery, previewSearchSender, previewSearchFilter);
+          manager.openSearch(chat, messageTopicId, previewSearchQuery, previewSearchSender, previewSearchFilter);
           updateBottomBar(false);
           break;
         default:
@@ -2882,7 +3122,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       return;
     }
 
-    setLockFocusView(chat != null && tdlib.canSendBasicMessage(chat) ? inputView : null, false);
+    setLockFocusView(chat != null && (tdlib.canSendBasicMessage(chat) || canUseInputInClosedTopic()) ? inputView : null, false);
 
     if (chat == null) {
       return;
@@ -3041,6 +3281,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
         setUnreadCountBadge(unreadCount, animated);
         setMentionCountBadge(0);
         setReactionCountBadge(0);
+      } else if (messageTopicId instanceof TdApi.MessageTopicForum) {
+        TdApi.ForumTopic forumTopic = tdlib.forumTopic(chat.id, messageTopicId);
+        setUnreadCountBadge(forumTopic != null ? forumTopic.unreadCount : 0, true);
+        setMentionCountBadge(forumTopic != null ? forumTopic.unreadMentionCount : 0);
+        setReactionCountBadge(forumTopic != null ? forumTopic.unreadReactionCount : 0);
       } else {
         setUnreadCountBadge(chat.unreadCount, true);
         setMentionCountBadge(chat.unreadMentionCount);
@@ -3053,15 +3298,15 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void scrollToUnreadOrStartMessage () {
-    int anchorMode = MessagesManager.getAnchorHighlightMode(tdlib.id(), chat, messageThread);
+    int anchorMode = MessagesManager.getAnchorHighlightMode(tdlib, tdlib.id(), chat, messageThread, messageTopicId);
     if (!manager.hasReturnMessage()) {
       if (!inPreviewMode && !isInForceTouchMode() && anchorMode == MessagesManager.HIGHLIGHT_MODE_UNREAD) {
-        MessageId messageId = MessagesManager.getAnchorMessageId(tdlib.id(), chat, messageThread, anchorMode);
+        MessageId messageId = MessagesManager.getAnchorMessageId(tdlib, tdlib.id(), chat, messageThread, messageTopicId, anchorMode);
         manager.highlightMessage(messageId, MessagesManager.HIGHLIGHT_MODE_UNREAD_NEXT, null, true);
         return;
       }
-      if (chat != null && MessagesManager.canGoUnread(chat, messageThread)) {
-        MessageId messageId = MessagesManager.getAnchorMessageId(tdlib.id(), chat, messageThread, MessagesManager.HIGHLIGHT_MODE_UNREAD);
+      if (chat != null && MessagesManager.canGoUnread(tdlib, chat, messageThread, messageTopicId)) {
+        MessageId messageId = MessagesManager.getAnchorMessageId(tdlib, tdlib.id(), chat, messageThread, messageTopicId, MessagesManager.HIGHLIGHT_MODE_UNREAD);
         int firstUnreadIndex = manager.indexOfFirstUnreadMessage();
         TGMessage bottom = manager.findBottomMessage();
         MessageId bottomMessageId = bottom != null ? bottom.toMessageId() : null;
@@ -3218,7 +3463,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void updateBottomBar (boolean isUpdate) {
-    setInputBlockFlag(FLAG_INPUT_TEXT_DISABLED, !tdlib.canSendBasicMessage(chat));
+    setInputBlockFlag(FLAG_INPUT_TEXT_DISABLED, !tdlib.canSendBasicMessage(chat) && !canUseInputInClosedTopic());
     if (sendButton != null) {
       sendButton.getSlowModeCounterController(tdlib).updateSlowModeTimer(isUpdate);
     }
@@ -3298,6 +3543,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
         } else {
           showActionDeleteChatButton();
         }
+      } else if (isTopicWriteBlocked()) {
+        showActionButton(topicWriteBlockedText(), R.drawable.deproko_baseline_lock_18, ACTION_EMPTY, false);
       } else if (tdlib.isBotChat(chat) && (chat.lastMessage == null || botStartArgument != null)) {
         showActionBotButton();
       } else {
@@ -3412,16 +3659,18 @@ public class MessagesController extends ViewController<MessagesController.Argume
       if (replyBarView != null) {
         replyBarView.setVisibility(View.VISIBLE);
       }
-      setEmojiButtonVisibility(View.VISIBLE);
-      if (notEmpty) {
-        attachButtons.setVisibility(View.INVISIBLE);
-        sendButton.setVisibility(View.VISIBLE);
-        messageSenderButton.setVisibility(View.INVISIBLE);
-      } else {
-        attachButtons.setVisibility(View.VISIBLE);
-        sendButton.setVisibility(View.INVISIBLE);
-        if (canSelectSender()) {
-          messageSenderButton.setVisibility(View.VISIBLE);
+      if (!actionShowing) {
+        setEmojiButtonVisibility(View.VISIBLE);
+        if (notEmpty) {
+          attachButtons.setVisibility(View.INVISIBLE);
+          sendButton.setVisibility(View.VISIBLE);
+          messageSenderButton.setVisibility(View.INVISIBLE);
+        } else {
+          attachButtons.setVisibility(View.VISIBLE);
+          sendButton.setVisibility(View.INVISIBLE);
+          if (canSelectSender()) {
+            messageSenderButton.setVisibility(View.VISIBLE);
+          }
         }
       }
     } else {
@@ -4161,6 +4410,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
         destroyStackItemAt(1);
       } else if (stackSize == 3 && stackItemAt(1) instanceof CreateGroupController) {
         destroyStackItemAt(1);
+      } else if (stackSize > 1 && stackItemAt(stackSize - 2) instanceof EditForumTopicController) {
+        destroyStackItemAt(stackSize - 2);
       }
       destroyStackItemById(R.id.controller_call);
       ViewController<?> c = previousStackItem();
@@ -4353,6 +4604,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   @Override
   public void destroy () {
+    removeTopicSlideMenu();
     if (inputView != null) {
       inputView.cancelKeyboardInsertions();
     }
@@ -4460,6 +4712,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (headerCell != null) {
       headerCell.pause();
     }
+    stopObservingHeaderTopic();
 
     Views.destroyRecyclerView(messagesView);
 
@@ -4555,7 +4808,14 @@ public class MessagesController extends ViewController<MessagesController.Argume
       strings.append(R.string.Search);
     }
 
-    if ((!tdlib.isChannel(chat.id) || (status != null && !TD.isLeft(status))) && !tdlib.isSelfChat(chat.id)) {
+    boolean inForumTopic = messageThread == null && messageTopicId instanceof TdApi.MessageTopicForum && chat != null;
+    TdApi.ForumTopic forumTopic = inForumTopic ? tdlib.forumTopic(chat.id, messageTopicId) : null;
+
+    if (inForumTopic) {
+      if (forumTopic != null) {
+        TopicActions.fill(TopicActions.actions(tdlib, forumTopic, TopicActions.CONTEXT_CHAT), ids, null, strings);
+      }
+    } else if ((!tdlib.isChannel(chat.id) || (status != null && !TD.isLeft(status))) && !tdlib.isSelfChat(chat.id)) {
       ids.append(R.id.btn_mute);
       strings.append(tdlib.chatNotificationsEnabled(chat.id) ? R.string.Mute : R.string.Unmute);
     }
@@ -4569,7 +4829,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
       ids.append(R.id.btn_setPasscode);
       strings.append(R.string.PasscodeTitle);
     }
-    tdlib.ui().addDeleteChatOptions(getChatId(), ids, strings, !tdlib.isChannel(chat.id), false);
+    if (!inForumTopic) {
+      tdlib.ui().addDeleteChatOptions(getChatId(), ids, strings, !tdlib.isChannel(chat.id), false);
+    }
 
     if (!messagesHidden) {
       if (ChatId.isUserChat(chat.id)) {
@@ -5357,7 +5619,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private boolean canReplyToSelectedMessages () {
     MessageWithProperties msg = getSingleSelectedMessage();
-    return pagerScrollPosition == 0 && msg != null && TD.canReplyTo(msg.message) && canWriteMessages();
+    return pagerScrollPosition == 0 && msg != null && TD.canReplyTo(msg.message) && !tdlib.isForumTopicWriteBlocked(msg.message.chatId, msg.message.topicId) && canWriteMessages();
   }
 
   private boolean canEditSelectedMessages () {
@@ -6211,8 +6473,15 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
   }
 
-  private void updateActionButton (CharSequence text, int mode, boolean isActive) {
+  private void updateActionButton (CharSequence text, int iconRes, int mode, boolean isActive) {
     actionMode = mode;
+    if (iconRes != 0) {
+      actionButton.setCompoundDrawablesRelativeWithIntrinsicBounds(iconRes, 0, 0, 0);
+      actionButton.setCompoundDrawablePadding(Screen.dp(8f));
+      TextViewCompat.setCompoundDrawableTintList(actionButton, ColorStateList.valueOf(Theme.getColor(ColorId.textLight)));
+    } else {
+      actionButton.setCompoundDrawablesRelative(null, null, null, null);
+    }
     actionButton.setEnabled(isActive);
     actionButton.setTextColor(isActive ? Theme.textLinkColor() : Theme.textAccentColor());
     removeThemeListenerByTarget(actionButton);
@@ -6221,9 +6490,13 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   public void showActionButton (CharSequence text, int mode, boolean isActive) {
+    showActionButton(text, 0, mode, isActive);
+  }
+
+  public void showActionButton (CharSequence text, int iconRes, int mode, boolean isActive) {
     if (actionShowing) {
       hideSoftwareKeyboard();
-      updateActionButton(text, mode, isActive);
+      updateActionButton(text, iconRes, mode, isActive);
       return;
     }
 
@@ -6266,7 +6539,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     actionShowing = true;
 
-    updateActionButton(text, mode, isActive);
+    updateActionButton(text, iconRes, mode, isActive);
 
     closeCommandsKeyboard(false);
     closeEmojiKeyboard();
@@ -6400,12 +6673,20 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   }
 
+  private boolean isCurrentTopicMuted () {
+    if (messageTopicId instanceof TdApi.MessageTopicForum) {
+      TdApi.ForumTopic forumTopic = tdlib.forumTopic(getChatId(), messageTopicId);
+      return forumTopic != null ? tdlib.isForumTopicMuted(getChatId(), forumTopic) : !tdlib.chatNotificationsEnabled(getChatId());
+    }
+    return !tdlib.chatNotificationsEnabled(getChatId());
+  }
+
   private void setUnreadCountBadge (int unreadCount, boolean isUpdate) {
     if (unreadCount != 0 && (inPreviewMode || isInForceTouchMode())) {
       return;
     }
     boolean animated = isUpdate && scrollToBottomVisible.getFloatValue() > 0f && isFocused();
-    boolean isMuted = messageThread == null && !tdlib.chatNotificationsEnabled(getChatId());
+    boolean isMuted = messageThread == null && isCurrentTopicMuted();
     unreadCountView.setCounter(unreadCount, isMuted, animated);
   }
 
@@ -6646,6 +6927,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
   private PinnedMessagesBar pinnedMessagesBar;
   private CollapseListView.Item pinnedMessagesItem;
+
+  private ClosedTopicBannerView closedTopicBannerView;
+  private CollapseListView.Item closedTopicItem;
 
   private JoinRequestsView requestsView;
   private CollapseListView.Item requestsItem;
@@ -7659,7 +7943,20 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (chat == null || StringUtils.isEmpty(webAppMenuButtonUrl)) {
       return;
     }
-    tdlib.ui().openWebAppFromMenu(this, chat.id, TD.getUserId(chat), webAppMenuButtonUrl, null);
+    final long chatId = chat.id;
+    final long botUserId = TD.getUserId(chat);
+    tdlib.send(new TdApi.GetUserFullInfo(botUserId), (full, error) -> runOnUiThreadOptional(() -> {
+      if (error != null) {
+        UI.showError(error);
+        return;
+      }
+      TdApi.BotMenuButton menuButton = full.botInfo != null ? full.botInfo.menuButton : null;
+      if (menuButton == null || StringUtils.isEmpty(menuButton.url)) {
+        updateWebAppMenuButton();
+        return;
+      }
+      tdlib.ui().openWebAppFromMenu(this, chatId, botUserId, menuButton.url, null);
+    }));
   }
 
   private void updateCommandButton (int resource) {
@@ -8342,7 +8639,11 @@ public class MessagesController extends ViewController<MessagesController.Argume
       .build(),
       (itemView, id) -> {
         if (id == R.id.btn_unpinMessage) {
-          tdlib.send(new TdApi.UnpinAllChatMessages(getChatId()), tdlib.typedOkHandler());
+          if (messageThread == null && messageTopicId instanceof TdApi.MessageTopicForum forumTopic) {
+            tdlib.send(new TdApi.UnpinAllForumTopicMessages(getChatId(), forumTopic.forumTopicId), tdlib.typedOkHandler());
+          } else {
+            tdlib.send(new TdApi.UnpinAllChatMessages(getChatId()), tdlib.typedOkHandler());
+          }
         } else if (id == R.id.btn_dismissForSelf) {
           manager.dismissPinnedMessage();
         }
@@ -11299,6 +11600,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
     tdlib.sendQueue().addPreparingListener(chatId, this);
     tdlib.listeners().subscribeToChatUpdates(chatId, this);
     tdlib.singleUnreadReactionsManager().subscribeToUnreadSingleReactionUpdates(chatId, this);
+    if (messageTopicId instanceof TdApi.MessageTopicForum) {
+      tdlib.cache().addChatMemberStatusListener(chatId, this);
+    }
     if (chatId != getHeaderChatId()) {
       tdlib.listeners().subscribeToChatUpdates(getHeaderChatId(), this);
     }
@@ -11334,6 +11638,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
     tdlib.sendQueue().removePreparingListener(chatId, this);
     tdlib.listeners().unsubscribeFromChatUpdates(chatId, this);
     tdlib.singleUnreadReactionsManager().unsubscribeFromUnreadSingleReactionUpdates(chatId, this);
+    if (messageTopicId instanceof TdApi.MessageTopicForum) {
+      tdlib.cache().removeChatMemberStatusListener(chatId, this);
+    }
     if (chatId != getHeaderChatId()) {
       tdlib.listeners().unsubscribeFromChatUpdates(getHeaderChatId(), this);
     }
@@ -11454,6 +11761,18 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   @Override
+  public void onChatMemberStatusChange (long chatId, TdApi.ChatMember member) {
+    if (member.memberId.getConstructor() != TdApi.MessageSenderUser.CONSTRUCTOR || ((TdApi.MessageSenderUser) member.memberId).userId != tdlib.myUserId()) {
+      return;
+    }
+    tdlib.ui().post(() -> {
+      if (getChatId() == chatId) {
+        updateTopicClosedState(true);
+      }
+    });
+  }
+
+  @Override
   public void onChatReadInbox(final long chatId, final long lastReadInboxMessageId, final int unreadCount, boolean availabilityChanged) {
     tdlib.ui().post(() -> {
       if (getChatId() == chatId) {
@@ -11492,7 +11811,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   @Override
   public void onChatReadOutbox (final long chatId, final long lastReadOutboxMessageId) {
     tdlib.ui().post(() -> {
-      if (getChatId() == chatId && messageThread == null) {
+      if (getChatId() == chatId && messageThread == null && !(messageTopicId instanceof TdApi.MessageTopicForum)) {
         manager.updateChatReadOutbox(lastReadOutboxMessageId);
       }
     });
@@ -11525,6 +11844,19 @@ public class MessagesController extends ViewController<MessagesController.Argume
         updateDraftMessage(chatId, draftMessage);
       }
     });
+  }
+
+  private void applyTopicDraft (@Nullable TdApi.DraftMessage draftMessage) {
+    if (messageThread != null || inputView == null || isEditingMessage() || inputView.textChangedSinceChatOpened()) {
+      // Do not override the draft that was changed locally while the chat is open
+      return;
+    }
+    TdApi.FormattedText draftText = Td.textContent(draftMessage);
+    TdApi.FormattedText inputText = inputView.getOutputText(false);
+    if ((Td.isEmpty(draftText) && Td.isEmpty(inputText)) || Td.equalsTo(draftText, inputText)) {
+      return;
+    }
+    updateDraftMessage(getChatId(), draftMessage);
   }
 
   private void updateDraftMessage (long chatId, @Nullable TdApi.DraftMessage draftMessage) {
@@ -12440,6 +12772,10 @@ public class MessagesController extends ViewController<MessagesController.Argume
     long boundChatId = messageThread != null ? messageThread.getContextChatId() : getChatId();
     context.setIsMatchParent(true);
     context.setBoundChatId(boundChatId, messageThread);
+    if (headerTopicName != null) {
+      context.setBoundChatTitle(headerTopicName, tdlib.chatTitle(boundChatId));
+      context.setExtraVerticalMargin(Screen.dp(56f));
+    }
     context.setAllowFullscreen(true);
     context.setAnimationType(ForceTouchView.ForceTouchContext.ANIMATION_TYPE_EXPAND_VERTICALLY);
   }
@@ -12835,7 +13171,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void applyQueryForManagerInFilteredShowMode (String query) {
-    manager.openSearch(chat, query, searchMessagesSender, searchFiltersTdApi[searchMessagesFilterIndex]);
+    manager.openSearch(chat, messageTopicId, query, searchMessagesSender, searchFiltersTdApi[searchMessagesFilterIndex]);
   }
 
 

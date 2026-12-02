@@ -30,6 +30,7 @@ import java.util.List;
 import java.util.Set;
 
 import me.vkryl.core.BitwiseUtils;
+import me.vkryl.core.collection.IntList;
 import me.vkryl.core.collection.LongList;
 import me.vkryl.core.util.FilteredIterator;
 import tgx.td.ChatId;
@@ -104,7 +105,30 @@ public class TdlibNotificationGroup implements Iterable<TdlibNotification> {
 
   @Nullable
   public TdApi.MessageTopic getMessageTopicId () {
-    return null;
+    TdApi.MessageTopic result = null;
+    for (TdlibNotification notification : this) {
+      TdApi.MessageTopic topicId = notification.findForumTopicId();
+      if (topicId == null || result != null && !Td.equalsTo(result, topicId)) {
+        return null;
+      }
+      result = topicId;
+    }
+    return result;
+  }
+
+  public int[] getAllForumTopicIds () {
+    IntList ids = new IntList(notifications.size());
+    for (TdlibNotification notification : this) {
+      TdApi.MessageTopicForum topicId = notification.findForumTopicId();
+      if (topicId != null && ids.indexOf(topicId.forumTopicId) == -1) {
+        ids.append(topicId.forumTopicId);
+      }
+    }
+    return ids.get();
+  }
+
+  public boolean hasMultipleForumTopics () {
+    return getMessageTopicId() == null && getAllForumTopicIds().length > 0;
   }
 
   public boolean isSelfChat () {

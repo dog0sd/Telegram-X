@@ -18,7 +18,7 @@ import androidx.annotation.ColorInt;
 import androidx.annotation.Nullable;
 
 import org.thunderdog.challegram.Log;
-import org.thunderdog.challegram.tool.UI;
+import org.thunderdog.challegram.unsorted.AppContext;
 
 import ru.noties.jlatexmath.JLatexMathAndroid;
 import ru.noties.jlatexmath.JLatexMathDrawable;
@@ -32,7 +32,7 @@ public final class FormulaRenderer {
   public static synchronized Drawable render (String expression, float textSizePx, @ColorInt int color) {
     try {
       if (!initialized) {
-        JLatexMathAndroid.init(UI.getAppContext());
+        JLatexMathAndroid.init(AppContext.get());
         initialized = true;
       }
       return JLatexMathDrawable.builder(expression)

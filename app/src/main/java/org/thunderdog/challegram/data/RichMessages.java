@@ -563,6 +563,11 @@ public final class RichMessages {
           atomic(new TdApi.TextEntityTypePhoneNumber(), () -> richText(child));
           break;
         }
+        case TdApi.RichTextTonAddress.CONSTRUCTOR: {
+          TdApi.RichText child = ((TdApi.RichTextTonAddress) richText).text;
+          atomic(new TdApi.TextEntityTypeTonAddress(), () -> richText(child));
+          break;
+        }
         case TdApi.RichTextMention.CONSTRUCTOR: {
           TdApi.RichText child = ((TdApi.RichTextMention) richText).text;
           atomic(new TdApi.TextEntityTypeMention(), () -> richText(child));
@@ -650,7 +655,7 @@ public final class RichMessages {
         case TdApi.RichTextIcon.CONSTRUCTOR:
           break;
         default:
-          Td.assertRichText_caec3729();
+          Td.assertRichText_801eae96();
           break;
       }
     }

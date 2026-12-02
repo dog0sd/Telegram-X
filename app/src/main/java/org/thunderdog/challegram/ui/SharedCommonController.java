@@ -132,7 +132,7 @@ public class SharedCommonController extends SharedBaseController<InlineResult<?>
           break;
         }
         case InlineResult.TYPE_ARTICLE: {
-          tdlib.ui().openMessage(this, chatId, new MessageId(chatId, result.getQueryId()), new TdlibUi.UrlOpenParameters().tooltip(context().tooltipManager().builder(v)));
+          tdlib.ui().openChat(this, chatId, new TdlibUi.ChatOpenParameters().keepStack().highlightMessage(new MessageId(chatId, result.getQueryId())).ensureHighlightAvailable().messageTopic(topicId).urlOpenParameters(new TdlibUi.UrlOpenParameters().tooltip(context().tooltipManager().builder(v))));
           break;
         }
       }
@@ -272,7 +272,7 @@ public class SharedCommonController extends SharedBaseController<InlineResult<?>
       throw new IllegalArgumentException();
     }
 
-    return new TGPlayerController.PlayList(out, foundIndex).setPlayListFlags(TGPlayerController.PLAYLIST_FLAG_REVERSE).setSearchQuery(query);
+    return new TGPlayerController.PlayList(out, foundIndex).setPlayListFlags(TGPlayerController.PLAYLIST_FLAG_REVERSE).setSearchQuery(query).setTopicId(topicId);
   }
 
   @Override
@@ -292,7 +292,8 @@ public class SharedCommonController extends SharedBaseController<InlineResult<?>
     alternateParent.showOptions(null, new int[]{R.id.btn_showInChat, R.id.btn_share, R.id.btn_delete}, new String[]{Lang.getString(R.string.ShowInChat), Lang.getString(R.string.Share), Lang.getString(R.string.Delete)}, new int[]{OptionColor.NORMAL, OptionColor.NORMAL, OptionColor.RED}, new int[] {R.drawable.baseline_visibility_24, R.drawable.baseline_forward_24, R.drawable.baseline_delete_24}, (itemView, id) -> {
       if (id == R.id.btn_showInChat) {
         alternateParent.closeSearchModeByBackPress(false, true);
-        tdlib.ui().openMessage(SharedCommonController.this, c.getMessage(), new TdlibUi.UrlOpenParameters().tooltip(context().tooltipManager().builder(v)));
+        TdApi.Message message = c.getMessage();
+        tdlib.ui().openChat(SharedCommonController.this, message.chatId, new TdlibUi.ChatOpenParameters().keepStack().highlightMessage(message).ensureHighlightAvailable().messageTopic(topicId).urlOpenParameters(new TdlibUi.UrlOpenParameters().tooltip(context().tooltipManager().builder(v))));
       } else if (id == R.id.btn_share) {
         ShareController share = new ShareController(context, tdlib);
         share.setArguments(new ShareController.Args(c.getMessage()).setAllowCopyLink(true));

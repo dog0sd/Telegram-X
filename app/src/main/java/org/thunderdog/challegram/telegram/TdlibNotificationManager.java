@@ -146,6 +146,7 @@ public class TdlibNotificationManager implements UI.StateListener, Passcode.Lock
   private static final int UPDATE_CHAT_CHANNEL = 25;
   private static final int UPDATE_CALL_CHANNEL_SETTINGS = 26;
   private static final int DELETE_STALE_CHANNELS = 27;
+  private static final int ON_FORUM_TOPIC_READ = 29;
   private static final int RESET_CALL_CHANNELS = 28;
 
   @SuppressWarnings("DeprecatedIsStillUsed")
@@ -459,6 +460,12 @@ public class TdlibNotificationManager implements UI.StateListener, Passcode.Lock
         }
         case ON_CHAT_OPENED: {
           ((TdlibNotificationManager) object).onChatOpenedImpl(BitwiseUtils.mergeLong(arg1, arg2));
+          break;
+        }
+        case ON_FORUM_TOPIC_READ: {
+          Object[] obj = (Object[]) object;
+          ((TdlibNotificationManager) obj[0]).onForumTopicReadImpl((TdApi.UpdateForumTopic) obj[1]);
+          obj[0] = obj[1] = null;
           break;
         }
         case ON_DROP_NOTIFICATION_DATA: {
@@ -3217,6 +3224,11 @@ public class TdlibNotificationManager implements UI.StateListener, Passcode.Lock
   }
 
   @AnyThread
+  public void onForumTopicRead (TdApi.UpdateForumTopic update) {
+    sendLocked(null, ON_FORUM_TOPIC_READ, new Object[] {this, update});
+  }
+
+  @AnyThread
   public void onUpdateNotifications (TdApi.NotificationSettingsScope scope) {
     sendLocked(null, ON_REBUILD_NOTIFICATIONS, new Object[] {this, scope});
   }
@@ -3317,6 +3329,11 @@ public class TdlibNotificationManager implements UI.StateListener, Passcode.Lock
   @NotificationThread
   private void onChatOpenedImpl (long chatId) {
     notification.onChatOpened(chatId);
+  }
+
+  @NotificationThread
+  private void onForumTopicReadImpl (TdApi.UpdateForumTopic update) {
+    notification.onForumTopicRead(update.chatId, update.forumTopicId, update.lastReadInboxMessageId);
   }
 
   @NotificationThread

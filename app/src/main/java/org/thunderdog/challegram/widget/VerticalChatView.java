@@ -176,7 +176,22 @@ public class VerticalChatView extends BaseView implements Destroyable, ChatListe
   }
 
   private String title;
+  private @Nullable String customTitle;
   private Text trimmedTitle;
+
+  public void setCustomTitle (@Nullable String customTitle) {
+    if (!StringUtils.equalsOrBothEmpty(this.customTitle, customTitle)) {
+      this.customTitle = customTitle;
+      if (chat != null) {
+        setTitle(displayTitle());
+        invalidate();
+      }
+    }
+  }
+
+  private String displayTitle () {
+    return customTitle != null ? customTitle : chat.getSingleLineTitle().toString();
+  }
 
   private void setTitle (String title) {
     //titleView.setText(title);
@@ -211,7 +226,7 @@ public class VerticalChatView extends BaseView implements Destroyable, ChatListe
         avatarReceiver.clear();
       }
     }
-    setTitle(chat.getSingleLineTitle().toString());
+    setTitle(displayTitle());
     counter.setCount(chat.getUnreadCount(), !chat.notificationsEnabled(), isUpdate && isParentVisible());
     setMessageSender(chat.getMessageSenderId(), chat.isAnonymousAdmin());
   }

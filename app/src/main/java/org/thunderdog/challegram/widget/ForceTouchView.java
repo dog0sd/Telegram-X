@@ -296,6 +296,8 @@ public class ForceTouchView extends FrameLayoutFix implements
       baseParams.leftMargin = baseParams.rightMargin = getMatchParentHorizontalMargin();
       baseParams.topMargin = getMatchParentTopMargin();
       baseParams.bottomMargin = getMatchParentBottomMargin();
+      baseParams.topMargin += context.extraVerticalMargin;
+      baseParams.bottomMargin += context.extraVerticalMargin;
     } else {
       baseParams.leftMargin = baseParams.rightMargin = Screen.dp(16f); // = params.topMargin = params.rightMargin = params.bottomMargin = Screen.dp(8f);
       baseParams.topMargin = baseParams.bottomMargin = HeaderView.getTopOffset() + Screen.dp(12f);
@@ -326,6 +328,9 @@ public class ForceTouchView extends FrameLayoutFix implements
           switch (context.boundDataType) {
             case DataType.CHAT:
               setupChat(context.boundDataId, (ThreadInfo) context.boundArg1, headerView);
+              if (context.titleOverride != null) {
+                headerView.setText(context.titleOverride, context.subtitleOverride);
+              }
               break;
             case DataType.USER:
               setupUser(context.boundDataId, headerView);
@@ -1044,6 +1049,8 @@ public class ForceTouchView extends FrameLayoutFix implements
     private boolean allowFullscreen;
     private boolean needHeader, needHeaderAvatar;
     private boolean isMatchParent;
+    private int extraVerticalMargin;
+    private String titleOverride, subtitleOverride;
 
     private @ColorInt int backgroundColor;
     private @AnimationType int animationType;
@@ -1230,6 +1237,15 @@ public class ForceTouchView extends FrameLayoutFix implements
     public ForceTouchContext setAllowFullscreen (boolean allowFullscreen) {
       this.allowFullscreen = (!Device.DISABLE_FULLSCREEN_PREVIEW || (boundController != null && boundController.context().isKeyboardVisible())) && allowFullscreen;
       return this;
+    }
+
+    public void setBoundChatTitle (String title, String subtitle) {
+      this.titleOverride = title;
+      this.subtitleOverride = subtitle;
+    }
+
+    public void setExtraVerticalMargin (@Px int margin) {
+      this.extraVerticalMargin = margin;
     }
 
     public ForceTouchContext setIsMatchParent (boolean isMatchParent) {

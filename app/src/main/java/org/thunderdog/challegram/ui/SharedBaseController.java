@@ -1172,7 +1172,7 @@ public abstract class SharedBaseController <T extends MessageSourceProvider> ext
   public void viewMessages () {
     MessageId messageId = getSingularMessageId();
     if (messageId != null) {
-      tdlib.ui().openChat(this, getChatId(), new TdlibUi.ChatOpenParameters().passcodeUnlocked().highlightMessage(messageId).ensureHighlightAvailable());
+      tdlib.ui().openChat(this, getChatId(), new TdlibUi.ChatOpenParameters().passcodeUnlocked().highlightMessage(messageId).ensureHighlightAvailable().messageTopic(topicId));
     }
   }
 
@@ -1217,7 +1217,7 @@ public abstract class SharedBaseController <T extends MessageSourceProvider> ext
   }
 
   public void addMessage (TdApi.Message message) {
-    if (!ProfileController.filterMediaMessage(message) || chatId != message.chatId || !supportsMessageContent()) {
+    if (!ProfileController.filterMediaMessage(message) || chatId != message.chatId || !Td.matchesTopic(message.topicId, topicId) || !supportsMessageContent()) {
       return;
     }
 
@@ -1603,6 +1603,7 @@ public abstract class SharedBaseController <T extends MessageSourceProvider> ext
   @Override
   public void modifyMediaArguments (Object cause, MediaViewController.Args args) {
     args.delegate = this;
+    args.setTopicId(topicId);
   }
 
   private final MediaViewThumbLocation location = new MediaViewThumbLocation();

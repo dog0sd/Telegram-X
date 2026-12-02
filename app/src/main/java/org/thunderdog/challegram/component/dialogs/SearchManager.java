@@ -25,6 +25,7 @@ import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.data.TGFoundChat;
 import org.thunderdog.challegram.data.TGFoundMessage;
+import org.thunderdog.challegram.data.TGFoundTopic;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.Strings;
@@ -191,6 +192,8 @@ public class SearchManager {
     void onRemoveGlobalChats (int oldChatCount);
     void onUpdateGlobalChats (int oldChatCount, ArrayList<TGFoundChat> globalChats);
 
+    default void onUpdateTopics (int oldTopicCount, @Nullable ArrayList<TGFoundTopic> topics) { }
+
     void onAddMessages (ArrayList<TGFoundMessage> messages);
     void onUpdateMessages (int oldMessageCount, ArrayList<TGFoundMessage> messages);
     void onRemoveMessages (int oldMessageCount);
@@ -218,6 +221,7 @@ public class SearchManager {
   public static final int FLAG_NO_SUPPORT = 1 << 12;
   public static final int FLAG_NO_SECRET = 1 << 13;
   public static final int FLAG_NO_GROUPS = 1 << 14;
+  public static final int FLAG_NEED_TOPICS = 1 << 15;
 
   public static final int FILTER_INVITE = FLAG_NEED_TOP_CHATS | FLAG_NEED_GLOBAL_SEARCH | FLAG_NO_SELF | FLAG_NO_SUPPORT | FLAG_NO_SECRET;
   private static final int FILTER_FLAGS = FLAG_ONLY_WRITABLE | FLAG_ONLY_USERS | FLAG_NO_BOTS | FLAG_ONLY_CONTACTS | FLAG_NO_SELF | FLAG_CUSTOM_FILTER | FLAG_NO_CHANNELS | FLAG_NO_SUPPORT | FLAG_NO_SECRET;
@@ -841,6 +845,7 @@ public class SearchManager {
 
     if ((searchFlags & FLAG_NEED_GLOBAL_SEARCH) == 0) {
       onHeavyPartReached();
+      searchTopics(currentContextId, query);
       searchMessages(currentContextId, chatList, query, false);
       return;
     }
@@ -862,6 +867,7 @@ public class SearchManager {
 
     if (StringUtils.isEmpty(query)) {
       clearGlobalChats();
+      setTopics(currentContextId, null);
       clearMessages();
       onEndReached();
       return;
@@ -911,7 +917,91 @@ public class SearchManager {
       listener.onAddGlobalChats(chats);
     }
 
+    searchTopics(currentContextId, query);
     searchMessages(currentContextId, chatList, query, false);
+  }
+
+  // Topics
+
+  private static final int MAX_TOPIC_SEARCH_FORUM_COUNT = 10;
+  private static final int MAX_TOPIC_SEARCH_RESULTS_PER_FORUM = 5;
+
+  private ArrayList<TGFoundTopic> topics;
+
+  private void collectForumChatIds (LongList out, @Nullable ArrayList<TGFoundChat> chats) {
+    if (chats == null) {
+      return;
+    }
+    for (TGFoundChat chat : chats) {
+      if (out.size() >= MAX_TOPIC_SEARCH_FORUM_COUNT) {
+        return;
+      }
+      long chatId = chat.getChatId();
+      if (chatId != 0 && out.indexOf(chatId) == -1 && tdlib.isForum(chatId)) {
+        out.append(chatId);
+      }
+    }
+  }
+
+  private void searchTopics (final int currentContextId, final @Nullable String query) {
+    if (contextId != currentContextId || (searchFlags & FLAG_NEED_TOPICS) == 0) {
+      return;
+    }
+    final String topicQuery = query != null ? query.trim() : "";
+    final LongList forumChatIds = new LongList(MAX_TOPIC_SEARCH_FORUM_COUNT);
+    if (!topicQuery.isEmpty()) {
+      collectForumChatIds(forumChatIds, localChats);
+      collectForumChatIds(forumChatIds, globalChats);
+    }
+    if (forumChatIds.isEmpty()) {
+      setTopics(currentContextId, null);
+      return;
+    }
+    final TdApi.ForumTopic[][] results = new TdApi.ForumTopic[forumChatIds.size()][];
+    final int[] pendingCount = {forumChatIds.size()};
+    for (int i = 0; i < forumChatIds.size(); i++) {
+      final int index = i;
+      tdlib.topics().requestTopics(new TdApi.GetForumTopics(forumChatIds.get(i), topicQuery, 0, false, false, 0, 0, 0, MAX_TOPIC_SEARCH_RESULTS_PER_FORUM), (forumTopics, error) -> tdlib.ui().post(() -> {
+        if (contextId != currentContextId) {
+          return;
+        }
+        if (error != null) {
+          Log.e("GetForumTopics error, chatId:%d: %s", forumChatIds.get(index), TD.toErrorString(error));
+        } else {
+          results[index] = forumTopics.topics;
+        }
+        if (--pendingCount[0] == 0) {
+          setTopics(currentContextId, buildTopics(results, topicQuery));
+        }
+      }));
+    }
+  }
+
+  private ArrayList<TGFoundTopic> buildTopics (TdApi.ForumTopic[][] results, String query) {
+    ArrayList<TGFoundTopic> foundTopics = new ArrayList<>();
+    for (TdApi.ForumTopic[] forumTopics : results) {
+      if (forumTopics != null) {
+        for (TdApi.ForumTopic topic : forumTopics) {
+          TGFoundTopic foundTopic = new TGFoundTopic(tdlib, topic.info, query);
+          if (foundTopic.highlight() != null) {
+            foundTopics.add(foundTopic);
+          }
+        }
+      }
+    }
+    return foundTopics;
+  }
+
+  private void setTopics (final int currentContextId, final @Nullable ArrayList<TGFoundTopic> topics) {
+    if (contextId != currentContextId) {
+      return;
+    }
+    final int oldTopicCount = this.topics != null ? this.topics.size() : 0;
+    final int newTopicCount = topics != null ? topics.size() : 0;
+    this.topics = newTopicCount > 0 ? topics : null;
+    if (oldTopicCount != 0 || newTopicCount != 0) {
+      listener.onUpdateTopics(oldTopicCount, this.topics);
+    }
   }
 
   // Messages

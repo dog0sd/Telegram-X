@@ -85,6 +85,7 @@ import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.telegram.TdlibChatList;
 import org.thunderdog.challegram.telegram.TdlibChatListSlice;
 import org.thunderdog.challegram.telegram.TdlibFilesManager;
+import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.ColorState;
 import org.thunderdog.challegram.theme.Theme;
@@ -1401,6 +1402,7 @@ public class ShareController extends TelegramViewController<ShareController.Args
       protected void setChatData (ListItem item, VerticalChatView chatView) {
         TGFoundChat chat = (TGFoundChat) item.getData();
         chatView.setPreviewActionListProvider(ShareController.this);
+        chatView.setCustomTitle(selectedTopicName(chat.getAnyId()));
         chatView.setChat(chat);
         chatView.setIsChecked(isChecked(chat.getAnyId()), false);
       }
@@ -1812,9 +1814,85 @@ public class ShareController extends TelegramViewController<ShareController.Args
 
   private final LongSparseArray<TGFoundChat> selectedChats = new LongSparseArray<>();
   private final LongList selectedChatIds = new LongList(10);
+  private final LongSparseArray<TdApi.ForumTopicInfo> selectedTopics = new LongSparseArray<>();
 
   private boolean isChecked (long chatId) {
     return selectedChats.get(chatId) != null;
+  }
+
+  private @Nullable TdApi.MessageTopic selectedTopicId (long chatId) {
+    TdApi.ForumTopicInfo info = selectedTopics.get(chatId);
+    return info != null ? new TdApi.MessageTopicForum(info.forumTopicId) : null;
+  }
+
+  private @Nullable String selectedTopicName (long chatId) {
+    TdApi.ForumTopicInfo info = selectedTopics.get(chatId);
+    return info != null ? info.name : null;
+  }
+
+  private static void applyTopicId (List<TdApi.Function<?>> functions, int fromIndex, @Nullable TdApi.MessageTopic topicId) {
+    if (topicId == null) {
+      return;
+    }
+    for (int i = fromIndex; i < functions.size(); i++) {
+      TdApi.Function<?> function = functions.get(i);
+      switch (function.getConstructor()) {
+        case TdApi.SendMessage.CONSTRUCTOR:
+          ((TdApi.SendMessage) function).topicId = topicId;
+          break;
+        case TdApi.SendMessageAlbum.CONSTRUCTOR:
+          ((TdApi.SendMessageAlbum) function).topicId = topicId;
+          break;
+        case TdApi.SendInlineQueryResultMessage.CONSTRUCTOR:
+          ((TdApi.SendInlineQueryResultMessage) function).topicId = topicId;
+          break;
+        case TdApi.ForwardMessages.CONSTRUCTOR:
+          ((TdApi.ForwardMessages) function).topicId = topicId;
+          break;
+        default:
+          Log.e("Unsupported share function for topic: %s", function);
+          break;
+      }
+    }
+  }
+
+  private void openTopicPicker (View view, TGFoundChat chat, @Nullable RunnableBool after) {
+    final long chatId = chat.getAnyId();
+    lockedChatIds.add(chatId);
+    hideSoftwareKeyboard();
+    ShareTopicPicker.show(this, chatId, selectedTopicId(chatId), new ShareTopicPicker.Delegate() {
+      @Override
+      public void onTopicPicked (TdApi.ForumTopicInfo info) {
+        lockedChatIds.remove(chatId);
+        if (isDestroyed()) {
+          return;
+        }
+        selectedTopics.put(chatId, info);
+        boolean isViewBound = !(view instanceof VerticalChatView) || ((VerticalChatView) view).getChatId() == chatId;
+        toggleCheckedImpl(view, chat, isViewBound ? after : null, false);
+        updateChatView(chatId);
+      }
+
+      @Override
+      public void onDismiss () {
+        lockedChatIds.remove(chatId);
+      }
+    });
+  }
+
+  private void updateChatView (long chatId) {
+    int i = adapter.indexOfViewByLongId(chatId);
+    if (i == -1) {
+      return;
+    }
+    View itemView = recyclerView.getLayoutManager().findViewByPosition(i);
+    if (itemView instanceof VerticalChatView) {
+      VerticalChatView chatView = (VerticalChatView) itemView;
+      chatView.setCustomTitle(selectedTopicName(chatId));
+      chatView.setIsChecked(isChecked(chatId), true);
+    } else {
+      adapter.notifyItemChanged(i);
+    }
   }
 
   private boolean hasSelectedAnything;
@@ -2000,6 +2078,9 @@ public class ShareController extends TelegramViewController<ShareController.Args
       }
       if ((mode == MODE_MESSAGES && messageProperties == null) || showErrorMessage(view, chatId, false)) {
         result = false;
+      } else if (tdlib.isForum(chatId) && selectedTopics.get(chatId) == null) {
+        openTopicPicker(view, chat, after);
+        return false;
       }
     }
 
@@ -2010,6 +2091,10 @@ public class ShareController extends TelegramViewController<ShareController.Args
     } else {
       selectedChats.remove(chatId);
       selectedChatIds.remove(chatId);
+      if (selectedTopics.get(chatId) != null) {
+        selectedTopics.remove(chatId);
+        updateChatView(chatId);
+      }
     }
     checkAbilityToSend();
     updateHeader();
@@ -2023,7 +2108,9 @@ public class ShareController extends TelegramViewController<ShareController.Args
     if (selectedChats.size() == 0) {
       headerCell.setSubtitle(Lang.lowercase(Lang.getString(R.string.SelectChats)));
     } else if (selectedChats.size() == 1) {
-      headerCell.setSubtitle(selectedChats.valueAt(0).getFullTitle());
+      TGFoundChat chat = selectedChats.valueAt(0);
+      String topicName = selectedTopicName(chat.getAnyId());
+      headerCell.setSubtitle(topicName != null ? Lang.getString(R.string.format_chatAndTopic, chat.getFullTitle(), topicName) : chat.getFullTitle());
     } else {
       final int size = selectedChatIds.size();
       int count = 0;
@@ -3419,6 +3506,7 @@ public class ShareController extends TelegramViewController<ShareController.Args
         tdlib.client().send(new TdApi.CreatePrivateChat(myUserId, true), tdlib.silentHandler());
       }
       TdApi.MessageSendOptions sendOptions = ChatId.isSecret(chatId) ? secretSendOptions : cloudSendOptions;
+      final TdApi.MessageTopic topicId = selectedTopicId(chatId);
       boolean messageReplyIncluded = false;
       if (hasComment) {
         TdApi.InputMessageReplyToMessage replyTo = null;
@@ -3453,20 +3541,20 @@ public class ShareController extends TelegramViewController<ShareController.Args
             replyTo = new TdApi.InputMessageReplyToMessage(contentfulMediaMessageId != 0 ? contentfulMediaMessageId : args.messages[0].id, null, 0, "");
           }
         }
-        functions.addAll(TD.sendMessageText(chatId, null, replyTo, sendOptions, new TdApi.InputMessageText(comment, null, false), tdlib.maxMessageTextLength()));
+        functions.addAll(TD.sendMessageText(chatId, topicId, replyTo, sendOptions, new TdApi.InputMessageText(comment, null, false), tdlib.maxMessageTextLength()));
       }
       switch (mode) {
         case MODE_TEXT: {
-          functions.addAll(TD.sendMessageText(chatId, null, null, sendOptions, new TdApi.InputMessageText(args.text, null, false), tdlib.maxMessageTextLength()));
+          functions.addAll(TD.sendMessageText(chatId, topicId, null, sendOptions, new TdApi.InputMessageText(args.text, null, false), tdlib.maxMessageTextLength()));
           break;
         }
         case MODE_MESSAGES: {
-          if (!messageReplyIncluded && !TD.forwardMessages(chatId, null, args.messages, needHideAuthor, needRemoveCaptions, sendOptions, functions))
+          if (!messageReplyIncluded && !TD.forwardMessages(chatId, topicId, args.messages, needHideAuthor, needRemoveCaptions, sendOptions, functions))
             return;
           break;
         }
         case MODE_GAME: {
-          functions.add(new TdApi.SendMessage(chatId, null, null, sendOptions, null, new TdApi.InputMessageForwarded(args.botMessage.chatId, args.botMessage.id, args.withUserScore, false, 0, null)));
+          functions.add(new TdApi.SendMessage(chatId, topicId, null, sendOptions, null, new TdApi.InputMessageForwarded(args.botMessage.chatId, args.botMessage.id, args.withUserScore, false, 0, null)));
           break;
         }
         case MODE_FILES  : {
@@ -3477,27 +3565,29 @@ public class ShareController extends TelegramViewController<ShareController.Args
           }
           TdApi.Function<?> function;
           if (contents.size() == 1) {
-            function = new TdApi.SendMessage(chatId, null, null, sendOptions, null, contents.get(0));
+            function = new TdApi.SendMessage(chatId, topicId, null, sendOptions, null, contents.get(0));
           } else {
-            function = new TdApi.SendMessageAlbum(chatId, null, null, sendOptions, contents.toArray(new TdApi.InputMessageContent[0]));
+            function = new TdApi.SendMessageAlbum(chatId, topicId, null, sendOptions, contents.toArray(new TdApi.InputMessageContent[0]));
           }
           functions.add(function);
           break;
         }
         case MODE_CONTACT: {
-          functions.add(new TdApi.SendMessage(chatId, null, null, sendOptions, null, new TdApi.InputMessageContact(new TdApi.Contact(args.contactUser.phoneNumber, args.contactUser.firstName, args.contactUser.lastName, null, args.botUserId))));
+          functions.add(new TdApi.SendMessage(chatId, topicId, null, sendOptions, null, new TdApi.InputMessageContact(new TdApi.Contact(args.contactUser.phoneNumber, args.contactUser.firstName, args.contactUser.lastName, null, args.botUserId))));
           break;
         }
         case MODE_STICKER: {
-          functions.add(new TdApi.SendMessage(chatId, null, null, sendOptions, null, new TdApi.InputMessageSticker(new TdApi.InputSticker(new TdApi.InputFileId(args.sticker.sticker.id), null, 0, 0), null)));
+          functions.add(new TdApi.SendMessage(chatId, topicId, null, sendOptions, null, new TdApi.InputMessageSticker(new TdApi.InputSticker(new TdApi.InputFileId(args.sticker.sticker.id), null, 0, 0), null)));
           break;
         }
         case MODE_CUSTOM: {
+          int fromIndex = functions.size();
           args.customDelegate.generateFunctionsForChat(chatId, chat, sendOptions, functions);
+          applyTopicId(functions, fromIndex, topicId);
           break;
         }
         case MODE_CUSTOM_CONTENT: {
-          functions.addAll(TD.sendMessageText(chatId, null, null, sendOptions, args.customContent, tdlib.maxMessageTextLength()));
+          functions.addAll(TD.sendMessageText(chatId, topicId, null, sendOptions, args.customContent, tdlib.maxMessageTextLength()));
           break;
         }
         case MODE_TELEGRAM_FILES: {
@@ -3505,14 +3595,14 @@ public class ShareController extends TelegramViewController<ShareController.Args
           TdApi.FormattedText messageCaption = formattedCaption != null && formattedCaption.text.codePointCount(0, formattedCaption.text.length()) <= tdlib.maxCaptionLength() ? formattedCaption : null;
           boolean showCaptionAboveMedia = false; // TODO?
           if (formattedCaption != null && messageCaption == null) {
-            functions.addAll(TD.sendMessageText(chatId, null, null, sendOptions, new TdApi.InputMessageText(formattedCaption, null, false), tdlib.maxMessageTextLength()));
+            functions.addAll(TD.sendMessageText(chatId, topicId, null, sendOptions, new TdApi.InputMessageText(formattedCaption, null, false), tdlib.maxMessageTextLength()));
           }
           for (MediaItem item : args.telegramFiles) {
             boolean last = item == args.telegramFiles[args.telegramFiles.length - 1];
             TdApi.InputMessageContent content = item.createShareContent(last ? messageCaption : null, last && showCaptionAboveMedia);
             if (content == null)
               return;
-            functions.add(new TdApi.SendMessage(chatId, null, null, sendOptions, null, content));
+            functions.add(new TdApi.SendMessage(chatId, topicId, null, sendOptions, null, content));
           }
           break;
         }
@@ -3537,8 +3627,10 @@ public class ShareController extends TelegramViewController<ShareController.Args
       UI.showToast(R.string.DoneSave, Toast.LENGTH_SHORT);
     } else if ((args.needOpenChat || forceGoToChat) && selectedChats.size() == 1) {
       ViewController<?> c = context().navigation().getCurrentStackItem();
-      if (!(c instanceof MessagesController && ((MessagesController) c).compareChat(selectedChats.valueAt(0).getAnyId(), (TdApi.MessageTopic) null))) {
-        UI.post(() -> tdlib.ui().openChat(ShareController.this, selectedChats.valueAt(0).getAnyId(), null), 250);
+      final long chatId = selectedChats.valueAt(0).getAnyId();
+      final TdApi.MessageTopic topicId = selectedTopicId(chatId);
+      if (!(c instanceof MessagesController && ((MessagesController) c).compareChat(chatId, topicId))) {
+        UI.post(() -> tdlib.ui().openChat(ShareController.this, chatId, topicId != null ? new TdlibUi.ChatOpenParameters().messageTopic(topicId) : null), 250);
       }
     } else {
       UI.showToast(R.string.Done, Toast.LENGTH_SHORT);

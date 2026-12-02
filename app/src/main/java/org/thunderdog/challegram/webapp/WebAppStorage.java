@@ -23,7 +23,7 @@ import androidx.annotation.IntDef;
 import androidx.annotation.Nullable;
 import androidx.annotation.RequiresApi;
 
-import org.thunderdog.challegram.tool.UI;
+import org.thunderdog.challegram.unsorted.AppContext;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -58,7 +58,7 @@ public final class WebAppStorage {
   private final SharedPreferences deviceStorage, secureStorage, permissions;
 
   public WebAppStorage (long userId, long botUserId) {
-    Context context = UI.getAppContext();
+    Context context = AppContext.get();
     String suffix = userId + "_" + botUserId;
     this.deviceStorage = context.getSharedPreferences("web_app_device_" + suffix, Context.MODE_PRIVATE);
     this.secureStorage = context.getSharedPreferences("web_app_secure_" + suffix, Context.MODE_PRIVATE);
@@ -76,7 +76,7 @@ public final class WebAppStorage {
 
 
   private static SharedPreferences terms (long userId) {
-    return UI.getAppContext().getSharedPreferences("web_app_terms_" + userId, Context.MODE_PRIVATE);
+    return AppContext.get().getSharedPreferences("web_app_terms_" + userId, Context.MODE_PRIVATE);
   }
 
   public static boolean isTermsAccepted (long userId, long botUserId) {

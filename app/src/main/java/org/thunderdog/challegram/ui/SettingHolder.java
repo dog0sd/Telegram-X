@@ -60,6 +60,7 @@ import org.thunderdog.challegram.component.chat.MessagePreviewView;
 import org.thunderdog.challegram.component.chat.MessageView;
 import org.thunderdog.challegram.component.chat.MessageViewGroup;
 import org.thunderdog.challegram.component.chat.MessagesManager;
+import org.thunderdog.challegram.component.dialogs.FoundTopicView;
 import org.thunderdog.challegram.component.inline.CustomResultView;
 import org.thunderdog.challegram.component.sharedmedia.MediaSmallView;
 import org.thunderdog.challegram.component.user.UserView;
@@ -271,6 +272,9 @@ public class SettingHolder extends RecyclerView.ViewHolder {
       }
       case ListItem.TYPE_REACTION_ADD: {
         return ReactionAddView.getDefaultHeight();
+      }
+      case ListItem.TYPE_FOUND_TOPIC: {
+        return FoundTopicView.getViewHeight();
       }
       case ListItem.TYPE_REACTION_CHECKBOX: {
         return Screen.dp(60f);
@@ -1228,6 +1232,17 @@ public class SettingHolder extends RecyclerView.ViewHolder {
         view.init(tdlib);
         view.setOnClickListener(onClickListener);
         view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(104)));
+        if (themeProvider != null) {
+          themeProvider.addThemeInvalidateListener(view);
+        }
+        return new SettingHolder(view);
+      }
+      case ListItem.TYPE_FOUND_TOPIC: {
+        FoundTopicView view = new FoundTopicView(context, tdlib);
+        RippleSupport.setSimpleWhiteBackground(view);
+        view.setOnClickListener(onClickListener);
+        view.setOnLongClickListener(onLongClickListener);
+        view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, FoundTopicView.getViewHeight()));
         if (themeProvider != null) {
           themeProvider.addThemeInvalidateListener(view);
         }
