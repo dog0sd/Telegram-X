@@ -178,6 +178,8 @@ public class MediaCellView extends ViewGroup implements
     this.subsamplingImageView.setPanLimit(SubsamplingScaleImageView.PAN_LIMIT_INSIDE);
     this.subsamplingImageView.setMinimumScaleType(SubsamplingScaleImageView.SCALE_TYPE_CENTER_INSIDE);
     this.subsamplingImageView.setOrientation(SubsamplingScaleImageView.ORIENTATION_USE_EXIF);
+    this.subsamplingImageView.setBitmapDecoderFactory(OrientedImageDecoder::new);
+    this.subsamplingImageView.setRegionDecoderFactory(OrientedImageRegionDecoder::new);
     this.subsamplingImageView.setMaxScale(Float.MAX_VALUE);
     this.subsamplingImageView.setEagerLoadingEnabled(false);
     this.subsamplingImageView.setDoubleTapZoomScale(1f);

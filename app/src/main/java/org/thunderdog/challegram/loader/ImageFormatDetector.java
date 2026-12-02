@@ -40,9 +40,55 @@ public class ImageFormatDetector {
         return "image/webp";
       } else if (isBMP(buffer)) {
         return "image/bmp";
+      } else if (isHEIF(buffer)) {
+        return "image/heic";
+      } else if (isAVIF(buffer)) {
+        return "image/avif";
       }
     }
     return null;
+  }
+
+  public static String getImageExtension (String filePath, String defaultExtension) {
+    String mimeType = filePath != null ? getImageFormat(filePath) : null;
+    if (mimeType == null) {
+      return defaultExtension;
+    }
+    switch (mimeType) {
+      case "image/jpeg": return "jpg";
+      case "image/png": return "png";
+      case "image/gif": return "gif";
+      case "image/webp": return "webp";
+      case "image/bmp": return "bmp";
+      case "image/heic": return "heic";
+      case "image/avif": return "avif";
+    }
+    return defaultExtension;
+  }
+
+  private static String getFtypBrand (byte[] buffer) {
+    if (buffer[4] == 'f' && buffer[5] == 't' && buffer[6] == 'y' && buffer[7] == 'p') {
+      return new String(buffer, 8, 4, java.nio.charset.StandardCharsets.US_ASCII);
+    }
+    return null;
+  }
+
+  private static boolean isHEIF (byte[] buffer) {
+    String brand = getFtypBrand(buffer);
+    if (brand == null) {
+      return false;
+    }
+    switch (brand) {
+      case "heic": case "heix": case "heim": case "heis":
+      case "hevc": case "hevx": case "mif1": case "msf1":
+        return true;
+    }
+    return false;
+  }
+
+  private static boolean isAVIF (byte[] buffer) {
+    String brand = getFtypBrand(buffer);
+    return "avif".equals(brand) || "avis".equals(brand);
   }
 
   private static boolean isJPEG (byte[] buffer) {

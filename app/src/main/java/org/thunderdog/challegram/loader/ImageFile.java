@@ -177,6 +177,18 @@ public class ImageFile {
     flags |= FLAG_PROBABLY_ROTATED;
   }
 
+  private String mirrorSourcePath;
+
+  public void setMirrorSource (@Nullable TdApi.File original) {
+    this.mirrorSourcePath = TD.isFileLoaded(original) ? original.local.path : null;
+    this.key = null;
+  }
+
+  @Nullable
+  public String getMirrorSourcePath () {
+    return mirrorSourcePath;
+  }
+
   public void setScaleType (int scaleType) {
     this.scaleType = scaleType;
   }
@@ -430,7 +442,10 @@ public class ImageFile {
   @Override
   @NonNull
   public final String toString () {
-    return (key != null ? key : (key = buildImageKey()));
+    if (key == null) {
+      key = mirrorSourcePath != null ? buildImageKey() + "_mirrorsrc" : buildImageKey();
+    }
+    return key;
   }
 
   public byte getType () {

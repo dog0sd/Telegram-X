@@ -118,6 +118,7 @@ import org.thunderdog.challegram.config.Device;
 import org.thunderdog.challegram.core.Background;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.TD;
+import org.thunderdog.challegram.loader.ImageFormatDetector;
 import org.thunderdog.challegram.loader.ImageGalleryFile;
 import org.thunderdog.challegram.loader.ImageLoader;
 import org.thunderdog.challegram.loader.ImageReader;
@@ -1654,7 +1655,7 @@ public class U {
 
   public static File generateMediaPath (boolean isPrivate, String fileName, int mediaType) {
     if (mediaType == TYPE_PHOTO) {
-      return generatePicturePath();
+      return generateMediaPath(false, ImageFormatDetector.getImageExtension(fileName, "jpg"));
     }
     try {
       File storageDir = getAlbumDir(isPrivate);
@@ -1783,6 +1784,18 @@ public class U {
            ExifInterface.ORIENTATION_ROTATE_270,
            ExifInterface.ORIENTATION_TRANSVERSE,
            ExifInterface.ORIENTATION_TRANSPOSE ->
+        true;
+      default ->
+        false;
+    };
+  }
+
+  public static boolean isExifFlipped (int orientation) {
+    return switch (orientation) {
+      case ExifInterface.ORIENTATION_FLIP_HORIZONTAL,
+           ExifInterface.ORIENTATION_FLIP_VERTICAL,
+           ExifInterface.ORIENTATION_TRANSPOSE,
+           ExifInterface.ORIENTATION_TRANSVERSE ->
         true;
       default ->
         false;

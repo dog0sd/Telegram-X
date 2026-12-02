@@ -28,6 +28,7 @@ import android.provider.MediaStore;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.exifinterface.media.ExifInterface;
 
 import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.N;
@@ -132,8 +133,26 @@ public class ImageReader {
       return;
     }
 
-    Bitmap bitmap = readImage(file, path);
+    Bitmap bitmap = mirrorBySource(file, readImage(file, path));
     listener.onImageLoaded(bitmap != null, bitmap);
+  }
+
+  private static final android.util.LruCache<String, Integer> sourceOrientations = new android.util.LruCache<>(256);
+
+  private static Bitmap mirrorBySource (ImageFile file, Bitmap bitmap) {
+    String sourcePath = file.getMirrorSourcePath();
+    if (bitmap == null || sourcePath == null) {
+      return bitmap;
+    }
+    Integer orientation = sourceOrientations.get(sourcePath);
+    if (orientation == null) {
+      orientation = U.getExifOrientation(sourcePath);
+      sourceOrientations.put(sourcePath, orientation);
+    }
+    if (!U.isExifFlipped(orientation)) {
+      return bitmap;
+    }
+    return TdlibFileGenerationManager.orientBitmap(bitmap, ExifInterface.ORIENTATION_FLIP_HORIZONTAL);
   }
 
   private void readTgVectorPattern (ImageFile file, Listener listener) {
@@ -180,11 +199,14 @@ public class ImageReader {
       exifFile = file;
     }
     int rotation = 0;
+    int exifOrientation = ExifInterface.ORIENTATION_UNDEFINED;
     String exifPath = exifFile.getFilePath();
     if (exifFile.isProbablyRotated() && !exifFile.isWebp()) {
-      exifFile.setRotation(rotation = U.getRotation(exifPath));
+      exifOrientation = U.getExifOrientation(exifPath);
+      exifFile.setRotation(rotation = U.getRotationForExifOrientation(exifOrientation));
     }
 
+    boolean modernDecoderFailed = false;
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P && Config.MODERN_IMAGE_DECODER_ENABLED && rotation == 0 && !needSquare && !(Config.useBundledWebp() && file.isWebp())) {
       try {
         final boolean forceSw = file.isSwOnly();
@@ -232,6 +254,7 @@ public class ImageReader {
         return bitmap;
       } catch (Throwable t) {
         Log.e("#%s: Can't decode bitmap using modern API, getting to fallback", t, file.toString());
+        modernDecoderFailed = true;
       }
     }
 
@@ -398,6 +421,11 @@ public class ImageReader {
     }
 
     if (bitmap != null) {
+      if (modernDecoderFailed) {
+        bitmap = TdlibFileGenerationManager.orientBitmap(bitmap, U.getExifOrientation(path));
+      } else if (exifFile == file && U.isExifFlipped(exifOrientation)) {
+        bitmap = TdlibFileGenerationManager.orientBitmap(bitmap, exifOrientation);
+      }
       if (needSquare && bitmap.getWidth() != bitmap.getHeight()) {
         bitmap = TdlibFileGenerationManager.cropSquare(bitmap);
       }
@@ -439,6 +467,7 @@ public class ImageReader {
     if (bitmap != null && file.needDecodeSquare() && bitmap.getWidth() != bitmap.getHeight()) {
       bitmap = TdlibFileGenerationManager.cropSquare(bitmap);
     }
+    bitmap = mirrorBySource(file, bitmap);
     listener.onImageLoaded(bitmap != null, bitmap);
   }
 

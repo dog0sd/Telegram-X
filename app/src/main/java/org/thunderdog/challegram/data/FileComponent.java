@@ -142,9 +142,11 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
       preview.setScaleType(ImageFile.CENTER_CROP);
     } else if (doc.thumbnail != null) {
       hasPreview = true;
+      TdApi.File mirrorSource = TGMimeType.isImageMimeType(doc.mimeType) ? doc.document : null;
 
       if (doc.minithumbnail != null) {
         miniThumbnail = new ImageFileLocal(doc.minithumbnail);
+        miniThumbnail.setMirrorSource(mirrorSource);
         miniThumbnail.setScaleType(ImageFile.CENTER_CROP);
         miniThumbnail.setDecodeSquare(true);
       } else {
@@ -153,6 +155,7 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
 
       preview = TD.toImageFile(context.tdlib(), doc.thumbnail);
       if (preview != null) {
+        preview.setMirrorSource(mirrorSource);
         preview.setDecodeSquare(true);
         preview.setSize(Screen.dp(80f, 3f));
         preview.setScaleType(ImageFile.CENTER_CROP);
