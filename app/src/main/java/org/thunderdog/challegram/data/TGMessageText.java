@@ -511,10 +511,14 @@ public class TGMessageText extends TGMessage {
     return false;
   }
 
+  protected TdApi.MessageText toMessageText (TdApi.MessageContent content) {
+    return Td.isText(content) ? (TdApi.MessageText) content : new TdApi.MessageText(Td.textOrCaption(content), null, null);
+  }
+
   @Override
   protected boolean updateMessageContent (TdApi.Message message, TdApi.MessageContent newContent, boolean isBottomMessage) {
     this.msg.content = newContent;
-    TdApi.MessageText newText = Td.isText(newContent) ? (TdApi.MessageText) newContent : new TdApi.MessageText(Td.textOrCaption(newContent), null, null);
+    TdApi.MessageText newText = toMessageText(newContent);
     this.currentMessageText = newText;
     if (!isBeingEdited()) {
       boolean textChanged = setText(newText.text, false);

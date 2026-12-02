@@ -134,6 +134,7 @@ import org.thunderdog.challegram.data.InlineResultButton;
 import org.thunderdog.challegram.data.InlineResultCommand;
 import org.thunderdog.challegram.data.InlineResultCommon;
 import org.thunderdog.challegram.data.InlineResultSticker;
+import org.thunderdog.challegram.data.RichMessages;
 import org.thunderdog.challegram.data.SpeechRecognition;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.data.TGAudio;
@@ -5138,7 +5139,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
     if (selectedMessageIds.size() == 1) {
       MessageWithProperties message = getSingleSelectedMessage();
-      TdApi.FormattedText formattedText = message != null ? Td.textOrCaption(message.message.content) : null;
+      TdApi.FormattedText formattedText = message != null ? RichMessages.textOrCaption(message.message.content) : null;
       if (formattedText != null) {
         UI.copyText(TD.toCopyText(formattedText), R.string.CopiedText);
       }
@@ -5192,7 +5193,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
         b.append(Lang.getString(R.string.ForwardedFromX, m.getSourceName()));
         b.append(" ]");
       }
-      TdApi.FormattedText text = Td.textOrCaption(msg.content);
+      TdApi.FormattedText text = RichMessages.textOrCaption(msg.content);
       if (msg.content.getConstructor() != TdApi.MessageText.CONSTRUCTOR && msg.content.getConstructor() != TdApi.MessageAnimatedEmoji.CONSTRUCTOR) {
         b.append("\n[");
         ContentPreview preview = ContentPreview.getChatListPreview(tdlib, msg.chatId, msg, true);
@@ -5858,7 +5859,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
         if (message == null) {
           message = selectedMessage.getNewestMessage();
         }
-        TdApi.FormattedText text = id == R.id.btn_copyTranslation ? selectedMessage.getTranslatedText() : Td.textOrCaption(message.content);
+        TdApi.FormattedText text = id == R.id.btn_copyTranslation ? selectedMessage.getTranslatedText() : RichMessages.textOrCaption(message.content);
         if (text != null)
           UI.copyText(TD.toCopyText(text), R.string.CopiedText);
         return true;
@@ -7090,11 +7091,6 @@ public class MessagesController extends ViewController<MessagesController.Argume
           }
           break;
         }
-        case TdApi.MessageRichMessage.CONSTRUCTOR: {
-          TdApi.MessageRichMessage oldMessageRich = (TdApi.MessageRichMessage) editContext.message.content;
-          // TODO rich message changes
-          return true;
-        }
         case TdApi.MessagePhoto.CONSTRUCTOR:
         case TdApi.MessageVideo.CONSTRUCTOR:
         case TdApi.MessageAudio.CONSTRUCTOR:
@@ -7445,7 +7441,6 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     switch (editContext.message.content.getConstructor()) {
       case TdApi.MessageText.CONSTRUCTOR:
-      case TdApi.MessageRichMessage.CONSTRUCTOR:
       case TdApi.MessageAnimatedEmoji.CONSTRUCTOR: {
         if (Td.isEmpty(newText)) {
           return;

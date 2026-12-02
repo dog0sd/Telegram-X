@@ -34,6 +34,7 @@ import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.ContentPreview;
+import org.thunderdog.challegram.data.RichMessages;
 import org.thunderdog.challegram.data.SpeechRecognition;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.data.TGMessage;
@@ -1258,7 +1259,7 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
           TdApi.FormattedText text;
 
           if (TD.canCopyText(msg.getMessage())) {
-            text = Td.textOrCaption(msg.getMessage().content);
+            text = RichMessages.textOrCaption(msg.getMessage().content);
           } else if (msg instanceof TGMessageText) {
             text = ((TGMessageText) msg).getText();
           } else {
@@ -1504,7 +1505,7 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
   }
 
   private boolean startSwipeIfNeeded (MotionEvent e, float diffX) {
-    if (msg == null || msg.isNotSent() || !msg.canSwipe() || msg.isSponsoredMessage() || UI.getContext(getContext()).getRecordAudioVideoController().isOpen()) {
+    if (msg == null || msg.isNotSent() || !msg.canSwipe() || msg.claimsHorizontalSwipe(touchX, touchY, diffX) || msg.isSponsoredMessage() || UI.getContext(getContext()).getRecordAudioVideoController().isOpen()) {
       return false;
     }
     MessagesController m = msg.messagesController();

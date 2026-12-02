@@ -1037,13 +1037,13 @@ public class MosaicWrapper implements FactorAnimator.Target, ComplexReceiver.Key
   }
 
   public void requestFiles (ComplexReceiver complexReceiver, boolean invalidate) {
-    /*int i = requestFiles(this, complexReceiver, invalidate, mosaicItems, 0);
-    i = requestFiles(this, complexReceiver, invalidate, addedMosaicItems, i);
-    complexReceiver.clearReceiversWithHigherKey(i);*/
+    requestFilesKeepingOthers(complexReceiver, invalidate);
+    complexReceiver.clearReceivers(this);
+  }
 
+  public void requestFilesKeepingOthers (ComplexReceiver complexReceiver, boolean invalidate) {
     requestFiles(this, complexReceiver, invalidate, mosaicItems, -1);
     requestFiles(this, complexReceiver, invalidate, addedMosaicItems, -1);
-    complexReceiver.clearReceivers(this);
   }
 
   // Touch events

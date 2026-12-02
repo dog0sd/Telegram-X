@@ -48,6 +48,7 @@ import java.util.List;
 import me.vkryl.android.util.MultipleViewProvider;
 import me.vkryl.android.util.ViewProvider;
 import me.vkryl.android.widget.FrameLayoutFix;
+import me.vkryl.core.StringUtils;
 import tgx.td.Td;
 
 public abstract class PageBlock {
@@ -471,12 +472,32 @@ public abstract class PageBlock {
     }
     if (detailsBlock == null) {
       context.setClosed(true, parent, out, true);
-      boolean needReportButton = !parent.tdlib().isKnownHost(url, true);
+      boolean needReportButton = !StringUtils.isEmpty(url) && !parent.tdlib().isKnownHost(url, true);
       if (instantView.viewCount > 0 || needReportButton) {
         // TODO view counter + "Wrong layout?"
       }
     }
     return out;
+  }
+
+  private static String listItemLabel (TdApi.PageBlockListItem item) {
+    if (!item.hasCheckbox) {
+      return item.label;
+    }
+    return item.isChecked ? "\u2611" : "\u2610";
+  }
+
+  private static void parseBlockQuote (ViewController<?> parent, List<PageBlock> out, ParseContext context, TdApi.PageBlockBlockQuote quoteRaw, @Nullable TdlibUi.UrlOpenParameters openParameters) throws UnsupportedPageBlockException {
+    context.openQuotes.add(quoteRaw);
+    for (TdApi.PageBlock quoteBlock : quoteRaw.blocks) {
+      parse(parent, out, context, quoteBlock, openParameters);
+    }
+    if (!Td.isEmpty(quoteRaw.credit)) {
+      PageBlockRichText credit = new PageBlockRichText(parent, quoteRaw, context.quoteLevel(), openParameters);
+      credit.mergeWith(out.get(out.size() - 1));
+      context.process(credit, out);
+    }
+    context.openQuotes.remove(context.openQuotes.size() - 1);
   }
 
   public static class UnsupportedPageBlockException extends Exception { }
@@ -565,18 +586,13 @@ public abstract class PageBlock {
         break;
       }
       case TdApi.PageBlockBlockQuote.CONSTRUCTOR: {
-        TdApi.PageBlockBlockQuote quoteRaw = (TdApi.PageBlockBlockQuote) block;
-        context.openQuotes.add(quoteRaw);
-        for (int i = 0; i < quoteRaw.blocks.length; i++) {
-          TdApi.PageBlock quoteBlock = quoteRaw.blocks[i];
-          parse(parent, out, context, quoteBlock, openParameters);
-        }
-        if (!Td.isEmpty(quoteRaw.credit)) {
-          PageBlockRichText credit = new PageBlockRichText(parent, quoteRaw, context.quoteLevel(), openParameters);
-          credit.mergeWith(out.get(out.size() - 1));
-          context.process(credit, out);
-        }
-        context.openQuotes.remove(context.openQuotes.size() - 1);
+        parseBlockQuote(parent, out, context, (TdApi.PageBlockBlockQuote) block, openParameters);
+        break;
+      }
+      case TdApi.PageBlockExpandableBlockQuote.CONSTRUCTOR: {
+        TdApi.PageBlockExpandableBlockQuote expandableQuote = (TdApi.PageBlockExpandableBlockQuote) block;
+        TdApi.PageBlockBlockQuote quote = new TdApi.PageBlockBlockQuote(expandableQuote.blocks, expandableQuote.credit);
+        parseBlockQuote(parent, out, context, quote, openParameters);
         break;
       }
       case TdApi.PageBlockPullQuote.CONSTRUCTOR: {
@@ -597,7 +613,7 @@ public abstract class PageBlock {
         int itemIndex = 0;
         ListInfo listInfo = new ListInfo(listRaw);
         for (TdApi.PageBlockListItem item : listRaw.items) {
-          ListItemInfo itemInfo = new ListItemInfo(listInfo, itemIndex, item.label, PageBlockRichText.getListTextProvider());
+          ListItemInfo itemInfo = new ListItemInfo(listInfo, itemIndex, listItemLabel(item), PageBlockRichText.getListTextProvider());
           listInfo.maxLabelWidth = Math.max(listInfo.maxLabelWidth, itemInfo.label.getWidth());
           ListItemInfo[] lastListItemInfo = context.openedList;
           if (lastListItemInfo == null) {
@@ -814,6 +830,38 @@ public abstract class PageBlock {
 
         context.isPost = false;
 
+        break;
+      }
+
+      // Rich message blocks
+      case TdApi.PageBlockSectionHeading.CONSTRUCTOR: {
+        context.process(new PageBlockRichText(parent, (TdApi.PageBlockSectionHeading) block, context.quoteLevel(), openParameters), out);
+        break;
+      }
+      case TdApi.PageBlockThinking.CONSTRUCTOR: {
+        context.process(new PageBlockRichText(parent, (TdApi.PageBlockThinking) block, context.quoteLevel(), openParameters), out);
+        break;
+      }
+      case TdApi.PageBlockMathematicalExpression.CONSTRUCTOR: {
+        context.process(new PageBlockRichText(parent, (TdApi.PageBlockMathematicalExpression) block, context.quoteLevel(), openParameters), out);
+        break;
+      }
+      case TdApi.PageBlockButtonRow.CONSTRUCTOR: {
+        TdApi.PageBlockButtonRow buttonRow = (TdApi.PageBlockButtonRow) block;
+        if (buttonRow.buttons.length > 0) {
+          context.process(new PageBlockRichText(parent, buttonRow, context.quoteLevel(), openParameters), out);
+        }
+        break;
+      }
+      case TdApi.PageBlockDocument.CONSTRUCTOR: {
+        TdApi.PageBlockDocument documentRaw = (TdApi.PageBlockDocument) block;
+        if (documentRaw.document != null) {
+          context.process(new PageBlockFile(parent, documentRaw, context.quoteLevel(), context.url, context.playListBuilder), out);
+        }
+        context.processCaption(parent, documentRaw, documentRaw.caption, openParameters, out);
+        break;
+      }
+      case TdApi.PageBlockUnsupported.CONSTRUCTOR: {
         break;
       }
 

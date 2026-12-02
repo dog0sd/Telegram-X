@@ -50,6 +50,8 @@ public class TextEntityCustom extends TextEntity {
   public static final int FLAG_SUPERSCRIPT = 1 << 6;
   public static final int FLAG_MARKED = 1 << 7;
   public static final int FLAG_SPOILER = 1 << 9;
+  public static final int FLAG_DIFF_OLD = 1 << 10;
+  public static final int FLAG_DIFF_NEW = 1 << 11;
   public static final int FLAG_CLICKABLE = 1 << 20;
   public static final int FLAG_ANCHOR = 1 << 21;
   public static final int FLAG_REFERENCE = 1 << 22;
@@ -90,6 +92,7 @@ public class TextEntityCustom extends TextEntity {
   private TdApi.RichTextCustomEmoji emoji;
   private TdApi.RichTextMathematicalExpression mathematicalExpression;
   private String copyLink;
+  private TdApi.TextEntity spoilerEntity;
 
   public TextEntityCustom (@Nullable ViewController<?> context, @Nullable Tdlib tdlib, String in, int offset, int end, int flags, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     this(context, tdlib, (flags & FLAG_BOLD) != 0 && Text.needFakeBold(in), offset, end, flags, openParameters);
@@ -124,6 +127,11 @@ public class TextEntityCustom extends TextEntity {
 
   public TextEntityCustom setReferenceAnchorName (String referenceAnchorName) {
     this.referenceAnchorName = referenceAnchorName;
+    return this;
+  }
+
+  public TextEntityCustom setSpoiler (TdApi.TextEntity spoilerEntity) {
+    this.spoilerEntity = spoilerEntity;
     return this;
   }
 
@@ -195,23 +203,26 @@ public class TextEntityCustom extends TextEntity {
     } else if (linkType == LINK_TYPE_REFERENCE) {
       colorSet = TextColorSets.InstantView.REFERENCE;
     } else if (linkType == LINK_TYPE_BUTTON) {
-      // TODO: similar to TextColorSets.InstantView.REFERENCE
       colorSet = switch (button.style.getConstructor()) {
         case TdApi.ButtonStyleLink.CONSTRUCTOR ->
           null;
         case TdApi.ButtonStyleDanger.CONSTRUCTOR ->
-          TextColorSets.InstantView.REFERENCE; // TODO: red
+          TextColorSets.InstantView.BUTTON_DANGER;
         case TdApi.ButtonStyleDefault.CONSTRUCTOR ->
-          TextColorSets.InstantView.REFERENCE; // TODO: default style
+          TextColorSets.InstantView.REFERENCE;
         case TdApi.ButtonStylePrimary.CONSTRUCTOR ->
-          TextColorSets.InstantView.REFERENCE; // TODO: dark blue
+          TextColorSets.InstantView.BUTTON_PRIMARY;
         case TdApi.ButtonStyleSuccess.CONSTRUCTOR ->
-          TextColorSets.InstantView.REFERENCE; // TODO: green
+          TextColorSets.InstantView.BUTTON_SUCCESS;
         default -> {
           Td.assertButtonStyle_4f30e8d0();
           throw Td.unsupported(button.type);
         }
       };
+    } else if (BitwiseUtils.hasFlag(flags, FLAG_DIFF_OLD)) {
+      colorSet = TextColorSets.InstantView.DIFF_OLD;
+    } else if (BitwiseUtils.hasFlag(flags, FLAG_DIFF_NEW)) {
+      colorSet = TextColorSets.InstantView.DIFF_NEW;
     } else if (BitwiseUtils.hasFlag(flags, FLAG_MARKED)) {
       colorSet = TextColorSets.InstantView.Marked.NORMAL;
     } else if (BitwiseUtils.hasFlag(flags, FLAG_MONOSPACE)) {
@@ -253,12 +264,12 @@ public class TextEntityCustom extends TextEntity {
 
   @Override
   public boolean isCustomEmoji () {
-    return false;
+    return emoji != null;
   }
 
   @Override
   public long getCustomEmojiId () {
-    return 0;
+    return emoji != null ? emoji.customEmojiId : 0;
   }
 
   @Override
@@ -267,8 +278,18 @@ public class TextEntityCustom extends TextEntity {
   }
 
   @Override
+  public boolean isFormula () {
+    return mathematicalExpression != null;
+  }
+
+  @Override
+  public String getFormula () {
+    return mathematicalExpression != null ? mathematicalExpression.expression : null;
+  }
+
+  @Override
   public boolean hasMedia () {
-    return isIcon();
+    return isIcon() || isFormula() || isCustomEmoji();
   }
 
   @Override
@@ -321,7 +342,7 @@ public class TextEntityCustom extends TextEntity {
 
   @Override
   public TdApi.TextEntity getSpoiler () {
-    return null;
+    return spoilerEntity;
   }
 
   @Override
@@ -508,6 +529,12 @@ public class TextEntityCustom extends TextEntity {
   @Override
   public boolean equals (TextEntity bRaw, int compareMode, @Nullable String originalText) {
     TextEntityCustom b = (TextEntityCustom) bRaw;
+    if (compareMode == COMPARE_MODE_SPOILER) {
+      return Td.equalsTo(spoilerEntity, b.spoilerEntity) || spoilerEntity != null && b.spoilerEntity != null && (
+        spoilerEntity.offset == b.spoilerEntity.offset + b.spoilerEntity.length ||
+        b.spoilerEntity.offset == spoilerEntity.offset + spoilerEntity.length
+      );
+    }
     if (isClickable() != b.isClickable()) {
       return false;
     }

@@ -3841,7 +3841,7 @@ public class TD {
   }
 
   public static TdApi.FormattedText getTextFromMessage (TGMessage msg) {
-    return msg != null && msg.getMessage() != null ? Td.textOrCaption(msg.getMessage().content) : null;
+    return msg != null && msg.getMessage() != null ? RichMessages.textOrCaption(msg.getMessage().content) : null;
   }
 
   public static String getTextFromMessage (TdApi.Message msg) {
@@ -3919,8 +3919,7 @@ public class TD {
       case TdApi.MessageAudio.CONSTRUCTOR:
         return true;
       case TdApi.MessageRichMessage.CONSTRUCTOR:
-        // TODO rich message
-        break;
+        return false;
       default:
         Td.assertMessageContent_e4738066();
         break;
@@ -3929,12 +3928,12 @@ public class TD {
   }
 
   public static String getTextFromMessage (TdApi.MessageContent content) {
-    TdApi.FormattedText formattedText = Td.textOrCaption(content);
+    TdApi.FormattedText formattedText = RichMessages.textOrCaption(content);
     return formattedText != null ? formattedText.text : null;
   }
 
   public static String getTextFromMessageSpoilerless (TdApi.MessageContent content) {
-    TdApi.FormattedText formattedText = Td.textOrCaption(content);
+    TdApi.FormattedText formattedText = RichMessages.previewTextOrCaption(content);
     if (formattedText == null || formattedText.entities == null) {
       return formattedText != null ? formattedText.text : null;
     }
@@ -4001,7 +4000,7 @@ public class TD {
   }
 
   public static boolean canCopyText (TdApi.Message msg) {
-    TdApi.FormattedText text = msg != null ? Td.textOrCaption(msg.content) : null;
+    TdApi.FormattedText text = msg != null ? RichMessages.textOrCaption(msg.content) : null;
     return !Td.isEmpty(Td.trim(text));
   }
 

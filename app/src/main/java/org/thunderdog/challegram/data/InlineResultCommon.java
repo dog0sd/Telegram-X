@@ -476,6 +476,10 @@ public class InlineResultCommon extends InlineResult<TdApi.InlineQueryResult> im
     this.fileProgress.setMimeType(document.mimeType);
   }
 
+  public InlineResultCommon (BaseActivity context, Tdlib tdlib, TdApi.PageBlockDocument document) {
+    this(context, tdlib, TD.newFakeMessage(0, null, new TdApi.MessageDocument(document.document, new TdApi.FormattedText("", null))), document.document);
+  }
+
   public InlineResultCommon (BaseActivity context, Tdlib tdlib, TdApi.InlineQueryResultDocument data) {
     super(context, tdlib, TYPE_DOCUMENT, data.id, data);
 

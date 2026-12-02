@@ -347,9 +347,9 @@ public class ChatEventUtil {
         TdApi.ChatEventMessageEdited e = (TdApi.ChatEventMessageEdited) action;
         fullMessage = TGMessage.valueOf(context, TD.removeWebPage(e.newMessage));
         TdApi.Message oldMessage = TD.removeWebPage(e.oldMessage);
-        TdApi.FormattedText originalText = Td.textOrCaption(oldMessage.content);
+        TdApi.FormattedText originalText = RichMessages.textOrCaption(oldMessage.content);
         final @StringRes int footerRes;
-        if (Td.isText(oldMessage.content)) {
+        if (Td.isText(oldMessage.content) || oldMessage.content.getConstructor() == TdApi.MessageRichMessage.CONSTRUCTOR) {
           footerRes = R.string.EventLogOriginalMessages;
         } else {
           footerRes = R.string.EventLogOriginalCaption;

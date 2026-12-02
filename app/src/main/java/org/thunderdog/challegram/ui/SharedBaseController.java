@@ -35,6 +35,7 @@ import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.DoubleTextWrapper;
 import org.thunderdog.challegram.data.InlineResult;
 import org.thunderdog.challegram.data.InlineResultCommon;
+import org.thunderdog.challegram.data.RichMessages;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.mediaview.MediaViewController;
 import org.thunderdog.challegram.mediaview.MediaViewDelegate;
@@ -1115,7 +1116,7 @@ public abstract class SharedBaseController <T extends MessageSourceProvider> ext
   public void copyMessages () {
     if (selectedMessages != null && selectedMessages.size() == 1) {
       for (MessageWithProperties message : selectedMessages.values()) {
-        TdApi.FormattedText text = Td.textOrCaption(message.message.content);
+        TdApi.FormattedText text = RichMessages.textOrCaption(message.message.content);
         String link = TD.findLink(text);
         if (!StringUtils.isEmpty(link)) {
           UI.copyText(link, R.string.CopiedLink);

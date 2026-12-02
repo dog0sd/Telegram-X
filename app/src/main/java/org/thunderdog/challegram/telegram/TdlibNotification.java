@@ -34,6 +34,7 @@ import org.thunderdog.challegram.TDLib;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.ContentPreview;
+import org.thunderdog.challegram.data.RichMessages;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.loader.ImageFile;
 import org.thunderdog.challegram.loader.ImageReader;
@@ -296,7 +297,7 @@ public class TdlibNotification implements Comparable<TdlibNotification> {
   public String getContentText () {
     switch (notification.type.getConstructor()) {
       case TdApi.NotificationTypeNewMessage.CONSTRUCTOR: {
-        TdApi.FormattedText text = Td.textOrCaption(((TdApi.NotificationTypeNewMessage) notification.type).message.content);
+        TdApi.FormattedText text = RichMessages.previewTextOrCaption(((TdApi.NotificationTypeNewMessage) notification.type).message.content);
         return Td.getText(text);
       }
       case TdApi.NotificationTypeNewPushMessage.CONSTRUCTOR:

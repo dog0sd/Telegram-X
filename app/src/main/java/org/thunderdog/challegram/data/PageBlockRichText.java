@@ -137,6 +137,69 @@ public class PageBlockRichText extends PageBlock {
     // setPadding(14f);
   }
 
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockSectionHeading heading, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    super(context, heading, quoteLevel);
+    final TextStyleProvider provider;
+    final TextColorSet colorSet;
+    switch (heading.size) {
+      case 1:
+        provider = getTitleProvider();
+        colorSet = TextColorSets.InstantView.TITLE;
+        this.paddingTop = 16f;
+        break;
+      case 2:
+        provider = getHeaderProvider();
+        colorSet = TextColorSets.InstantView.HEADER;
+        this.paddingTop = 14f;
+        break;
+      case 3:
+        provider = getSubheaderProvider();
+        colorSet = TextColorSets.InstantView.SUBHEADER;
+        this.paddingTop = 8f;
+        break;
+      case 4:
+        provider = getParagraphProvider();
+        colorSet = TextColorSets.InstantView.NORMAL;
+        this.paddingTop = 8f;
+        break;
+      default:
+        provider = getCaptionProvider();
+        colorSet = TextColorSets.InstantView.CAPTION;
+        this.paddingTop = 8f;
+        break;
+    }
+    this.paddingBottom = 8f;
+    setText(new TdApi.RichTextBold(heading.text), provider, colorSet, Text.FLAG_ARTICLE, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockThinking thinking, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    super(context, thinking, quoteLevel);
+    setText(new TdApi.RichTextItalic(thinking.text), getParagraphProvider(), TextColorSets.InstantView.CAPTION, Text.FLAG_ARTICLE, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockMathematicalExpression expression, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    super(context, expression, quoteLevel);
+    setText(new TdApi.RichTextMathematicalExpression(expression.expression), getParagraphProvider(), TextColorSets.InstantView.NORMAL, Text.FLAG_ARTICLE | Text.FLAG_ALIGN_CENTER, openParameters);
+  }
+
+  public PageBlockRichText (ViewController<?> context, TdApi.PageBlockButtonRow buttonRow, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
+    super(context, buttonRow, quoteLevel);
+    TdApi.RichText[] texts = new TdApi.RichText[Math.max(buttonRow.buttons.length * 2 - 1, 0)];
+    for (int i = 0; i < buttonRow.buttons.length; i++) {
+      if (i > 0) {
+        texts[i * 2 - 1] = new TdApi.RichTextPlain("  ");
+      }
+      texts[i * 2] = new TdApi.RichTextButton(buttonRow.buttons[i]);
+    }
+    int flags = Text.FLAG_ARTICLE;
+    if (buttonRow.align == null || buttonRow.align.getConstructor() == TdApi.PageBlockHorizontalAlignmentCenter.CONSTRUCTOR) {
+      flags |= Text.FLAG_ALIGN_CENTER;
+    } else if (buttonRow.align.getConstructor() == TdApi.PageBlockHorizontalAlignmentRight.CONSTRUCTOR) {
+      flags |= Text.FLAG_ALIGN_RIGHT;
+    }
+    setText(new TdApi.RichTexts(texts), getParagraphProvider(), TextColorSets.InstantView.NORMAL, flags, openParameters);
+  }
+
   public PageBlockRichText (ViewController<?> context, TdApi.PageBlockKicker kicker, int quoteLevel, @Nullable TdlibUi.UrlOpenParameters openParameters) {
     super(context, kicker, quoteLevel);
     this.paddingTop = 16f;

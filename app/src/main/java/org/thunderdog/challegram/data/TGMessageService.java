@@ -324,7 +324,7 @@ public final class TGMessageService extends TGMessageServiceImpl {
       setTextCreator(new ServiceMessageCreator() {
         @Override
         public FormattedText createText () {
-          TdApi.FormattedText formattedText = Td.textOrCaption(message.content);
+          TdApi.FormattedText formattedText = RichMessages.previewTextOrCaption(message.content);
           if (!Td.isEmpty(formattedText)) {
             return getText(
               R.string.ActionPinnedText,
@@ -1735,7 +1735,7 @@ public final class TGMessageService extends TGMessageServiceImpl {
       if (Td.isText(messageEdited.newMessage.content) ||
           Td.isAnimatedEmoji(messageEdited.newMessage.content)) {
         return getText(R.string.EventLogEditedMessages, new SenderArgument(sender));
-      } else if (Td.isEmpty(Td.textOrCaption(messageEdited.newMessage.content))) {
+      } else if (Td.isEmpty(RichMessages.textOrCaption(messageEdited.newMessage.content))) {
         return getText(R.string.EventLogRemovedCaption, new SenderArgument(sender));
       } else {
         return getText(R.string.EventLogEditedCaption, new SenderArgument(sender));

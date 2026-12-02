@@ -3495,6 +3495,8 @@ public class TdlibUi extends Handler {
 
   private static final String TME_LINK_PROCESSED = "done";
 
+  public static final String WEB_APP_APPLICATION_NAME = "android";
+
   public boolean needViewInBrowser (String url) {
     if (StringUtils.isEmpty(url))
       return false;

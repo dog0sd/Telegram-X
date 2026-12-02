@@ -1097,6 +1097,8 @@ afterEvaluate {
 }
 
 dependencies {
+  testImplementation(libs.junit)
+  implementation(libs.jlatexmath.android)
   sinceNougatImplementation(libs.androidx.profileinstaller)
   flavorImplementation(
     libs.androidx.tracing.legacy,
