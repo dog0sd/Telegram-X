@@ -67,6 +67,7 @@
   <item type="id" name="menu_btn_retry" />
   <item type="id" name="menu_btn_view" />
   <item type="id" name="menu_btn_more" />
+  <item type="id" name="menu_btn_addProfileAudio" />
   <item type="id" name="menu_btn_lock" />
   <item type="id" name="menu_btn_search" />
   <item type="id" name="menu_btn_clear" />
@@ -1370,6 +1371,10 @@
 
   <item type="id" name="btn_saveFile" />
   <item type="id" name="btn_addToPlaylist" />
+  <item type="id" name="btn_addToProfile" />
+  <item type="id" name="btn_removeFromProfile" />
+  <item type="id" name="btn_profileAudio" />
+  <item type="id" name="btn_profileAudioPrivacy" />
   <item type="id" name="btn_deleteFile" />
   <item type="id" name="btn_downloadFile" />
   <item type="id" name="btn_pauseFile" />

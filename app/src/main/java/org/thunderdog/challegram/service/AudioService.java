@@ -256,7 +256,7 @@ public class AudioService extends Service implements TGPlayerController.TrackLis
   }
 
   @Override
-  public void onTrackListClose (Tdlib tdlib, long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages) {
+  public void onTrackListClose (Tdlib tdlib, long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages, @Nullable TGPlayerController.ProfileAudioSource profileAudioSource) {
     if (isInitialized()) {
       destroyList();
     }

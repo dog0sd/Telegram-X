@@ -1383,6 +1383,12 @@ public abstract class ViewController<T> implements Future<View>, ThemeChangeList
     return true;
   }
 
+  protected final void updateDropPlayerAllowance () {
+    if (headerView != null && isFocused()) {
+      headerView.getFilling().setPlayerAllowance(useDropPlayer() ? 1f : 0f);
+    }
+  }
+
   protected boolean usePopupMode () {
     return false;
   }

@@ -85,7 +85,7 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
   public interface TrackListChangeListener {
     void onTrackListReset (Tdlib tdlib, @NonNull TdApi.Message currentTrack, int trackIndex, List<TdApi.Message> trackList, long playListChatId, int playFlags, int playState);
     void onTrackListPositionChange (Tdlib tdlib, TdApi.Message newTrack, int newIndex, List<TdApi.Message> trackList, boolean byUserRequest, int playState);
-    void onTrackListClose (Tdlib tdlib, long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages);
+    void onTrackListClose (Tdlib tdlib, long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages, @Nullable ProfileAudioSource profileAudioSource);
 
     void onTrackListItemAdded (Tdlib tdlib, TdApi.Message newTrack, int position);
     void onTrackListItemMoved (Tdlib tdlib, TdApi.Message track, int fromPosition, int toPosition);
@@ -127,7 +127,15 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
   }
 
   public static boolean compareTracks (TdApi.Message a, TdApi.Message b) {
-    return (a == null && b == null) || (a == b) || (a != null && b != null && a.chatId == b.chatId && a.id == b.id && compareTrackFiles(TD.getFile(a), TD.getFile(b)));
+    return (a == null && b == null) || (a == b) || (a != null && b != null && a.chatId == b.chatId && a.id == b.id && compareProfileAudioOwners(a, b) && compareTrackFiles(TD.getFile(a), TD.getFile(b)));
+  }
+
+  public static boolean compareProfileAudioOwners (TdApi.Message a, TdApi.Message b) {
+    boolean isProfileA = isProfileAudioTrack(a);
+    if (isProfileA != isProfileAudioTrack(b)) {
+      return false;
+    }
+    return !isProfileA || ((TdApi.MessageSenderUser) a.senderId).userId == ((TdApi.MessageSenderUser) b.senderId).userId;
   }
 
   public static boolean compareTracks (Tdlib ta, Tdlib tb, TdApi.Message a, long chatId, long messageId, int fileId) {
@@ -159,6 +167,7 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
   private TdApi.GetInlineQueryResults playlistInlineQuery;
   private String playlistInlineNextOffset, playlistSearchNextOffset;
   private long playlistSearchNextFromMessageId;
+  private @Nullable ProfileAudioSource playlistProfileAudioSource;
 
   private final ProximityManager proximityManager;
   private final TdlibManager context;
@@ -227,7 +236,7 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
 
   public boolean canReverseOrder () {
     synchronized (this) {
-      if (this.message != null && playState != STATE_NONE) {
+      if (this.message != null && playState != STATE_NONE && playlistProfileAudioSource == null) {
         if (messageList.size() >= 3) {
           return true;
         }
@@ -605,7 +614,7 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
 
   public final void removeTrackChangeListener (@NonNull TrackChangeListener listener) {
     synchronized (this) {
-      globalListeners.add(listener);
+      globalListeners.remove(listener);
     }
   }
 
@@ -632,7 +641,7 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
       final long currentChatId = this.message != null ? this.message.chatId : 0;
       final long currentMessageId = this.message != null ? this.message.id : 0;
       final int currentFileId = this.message != null ? TD.getFileId(this.message) : 0;
-      final boolean isCurrent = currentChatId == message.chatId && currentMessageId == message.id && TD.getFileId(message) == currentFileId;
+      final boolean isCurrent = currentChatId == message.chatId && currentMessageId == message.id && TD.getFileId(message) == currentFileId && (this.message == null || compareProfileAudioOwners(this.message, message));
       targetListeners.add(makeTargetKey(tdlib, message.chatId, message.id), trackListener);
       if (isCurrent) {
         trackListener.onTrackStateChanged(tdlib, message.chatId, message.id, currentFileId, this.playState);
@@ -683,9 +692,9 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
     }
   }
 
-  private static void notifyTrackListClose (ReferenceList<TrackListChangeListener> list, Tdlib tdlib, List<TdApi.Message> removedMessages, long sourceChatId, long maxMessageId, long minMessageId, boolean newEndReached, boolean oldEndReached) {
+  private static void notifyTrackListClose (ReferenceList<TrackListChangeListener> list, Tdlib tdlib, List<TdApi.Message> removedMessages, long sourceChatId, long maxMessageId, long minMessageId, boolean newEndReached, boolean oldEndReached, @Nullable ProfileAudioSource profileAudioSource) {
     for (TrackListChangeListener listener : list) {
-      listener.onTrackListClose(tdlib, sourceChatId, maxMessageId, minMessageId, newEndReached, oldEndReached, removedMessages);
+      listener.onTrackListClose(tdlib, sourceChatId, maxMessageId, minMessageId, newEndReached, oldEndReached, removedMessages, profileAudioSource);
     }
   }
 
@@ -1054,7 +1063,7 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
       final long currentMessageId = this.message != null ? this.message.id : 0;
       final long currentChatId = this.message != null ? this.message.chatId : 0;
       final int currentFileId = this.message != null ? TD.getFileId(this.message) : 0;
-      final boolean isCurrent = currentTdlib == tdlib && message != null && currentChatId == message.chatId && currentMessageId == message.id && TD.getFileId(message) == currentFileId;
+      final boolean isCurrent = currentTdlib == tdlib && message != null && currentChatId == message.chatId && currentMessageId == message.id && TD.getFileId(message) == currentFileId && compareProfileAudioOwners(currentMessage, message);
       final float currentProgress = this.playProgress;
 
       if (isCurrent) {
@@ -1190,8 +1199,9 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
       cancelStackLoader();
 
       if (messageIndex < 0) {
-        notifyTrackListClose(trackListChangeListeners, currentTdlib, removedMessageList, playlistChatId, playlistMaxMessageId, playlistMinMessageId, (oldMessageListStateFlags & LIST_STATE_LOADED_NEW) != 0, (oldMessageListStateFlags & LIST_STATE_LOADED_OLD) != 0);
+        notifyTrackListClose(trackListChangeListeners, currentTdlib, removedMessageList, playlistChatId, playlistMaxMessageId, playlistMinMessageId, (oldMessageListStateFlags & LIST_STATE_LOADED_NEW) != 0, (oldMessageListStateFlags & LIST_STATE_LOADED_OLD) != 0, playlistProfileAudioSource);
         removedMessageList.clear();
+        playlistProfileAudioSource = null;
         return;
       }
 
@@ -1211,8 +1221,10 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
       this.playlistTopicId = null;
       this.playlistInlineQuery = null;
       this.playlistInlineNextOffset = this.playlistSearchNextOffset = null; this.playlistSearchNextFromMessageId = 0;
+      this.playlistProfileAudioSource = null;
       this.removedMessageList.clear();
       if (playList != null) {
+        playlistProfileAudioSource = playList.profileAudioSource;
         playlistSearchQuery = playList.searchQuery;
         playlistSearchNextOffset = playList.searchNextOffset;
         playlistSearchNextFromMessageId = playList.searchNextFromMessageId;
@@ -1258,6 +1270,112 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
       }
     }
     return 0;
+  }
+
+  public @Nullable ProfileAudioSource getProfileAudioSource (Tdlib tdlib) {
+    synchronized (this) {
+      if (this.tdlib == tdlib && playState != STATE_NONE && !messageList.isEmpty()) {
+        return playlistProfileAudioSource;
+      }
+    }
+    return null;
+  }
+
+  public static TdApi.Message newProfileAudioTrack (long userId, TdApi.Audio audio) {
+    return TD.newFakeMessage(0, new TdApi.MessageSenderUser(userId), new TdApi.MessageAudio(audio, new TdApi.FormattedText("", null)));
+  }
+
+  public static boolean isProfileAudioTrack (TdApi.Message message) {
+    return message != null && message.chatId == 0 && message.id == 0 && message.senderId != null && message.senderId.getConstructor() == TdApi.MessageSenderUser.CONSTRUCTOR && Td.isAudio(message.content);
+  }
+
+  private List<TdApi.Message> filterNewTracks (List<TdApi.Message> tracks) {
+    List<TdApi.Message> result = new ArrayList<>(tracks.size());
+    for (TdApi.Message track : tracks) {
+      if (indexOfMessage(track) == -1 && !isRemovedTrack(track) && indexOfMessage(result, track) == -1) {
+        result.add(track);
+      }
+    }
+    return result;
+  }
+
+  private boolean isRemovedTrack (TdApi.Message track) {
+    return indexOfMessage(removedMessageList, track) != -1;
+  }
+
+  private static int indexOfMessage (List<TdApi.Message> list, TdApi.Message message) {
+    int i = 0;
+    for (TdApi.Message msg : list) {
+      if (compareTracks(message, msg)) {
+        return i;
+      }
+      i++;
+    }
+    return -1;
+  }
+
+  private boolean isProfileAudioPlayList (Tdlib tdlib, long userId) {
+    return this.tdlib == tdlib && this.message != null && playState != STATE_NONE && playlistProfileAudioSource != null && playlistProfileAudioSource.userId == userId;
+  }
+
+  public void onProfileAudioAdded (Tdlib tdlib, long userId, TdApi.Audio audio) {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      throw new IllegalStateException();
+    }
+    synchronized (this) {
+      if (!isProfileAudioPlayList(tdlib, userId)) {
+        return;
+      }
+      TdApi.Message track = newProfileAudioTrack(userId, audio);
+      int existingIndex = indexOfMessage(track);
+      if (existingIndex != -1) {
+        if (existingIndex != 0) {
+          TdApi.Message existingTrack = messageList.remove(existingIndex);
+          messageList.add(0, existingTrack);
+          notifyTrackListItemMoved(trackListChangeListeners, tdlib, existingTrack, existingIndex, 0);
+        }
+        return;
+      }
+      deleteRemovedTrack(track);
+      addMessageImpl(0, track);
+      playlistProfileAudioSource = playlistProfileAudioSource.withInserted();
+      notifyTrackListItemAdded(trackListChangeListeners, tdlib, track, 0);
+    }
+  }
+
+  public void onProfileAudioRemoved (Tdlib tdlib, long userId, int fileId) {
+    if (Looper.myLooper() != Looper.getMainLooper()) {
+      throw new IllegalStateException();
+    }
+    synchronized (this) {
+      if (!isProfileAudioPlayList(tdlib, userId)) {
+        return;
+      }
+      int position = -1;
+      for (int i = 0; i < messageList.size(); i++) {
+        TdApi.Message track = messageList.get(i);
+        if (isProfileAudioTrack(track) && TD.getFileId(track) == fileId) {
+          position = i;
+          break;
+        }
+      }
+      playlistProfileAudioSource = playlistProfileAudioSource.withRemoved(position != -1);
+      if (position == -1) {
+        return;
+      }
+      TdApi.Message track = messageList.get(position);
+      if (messageList.size() == 1) {
+        stopPlaybackImpl(true);
+        return;
+      }
+      if (compareTracks(track, message)) {
+        int nextIndex = indexOfNextMessage(position, true, true);
+        if (nextIndex != -1 && nextIndex != position) {
+          playPauseMessageImpl(messageList.get(nextIndex), true, true, tdlib, null);
+        }
+      }
+      removeTrackImpl(track, position, false);
+    }
   }
 
   public TdApi.Message getCurrentTrack () {
@@ -1376,6 +1494,23 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
           }
           break;
         }
+        case TdApi.Audios.CONSTRUCTOR: {
+          TdApi.Audios audios = (TdApi.Audios) object;
+          long userId = 0;
+          synchronized (TGPlayerController.this) {
+            if (contextId == messageListContextId && playlistProfileAudioSource != null) {
+              userId = playlistProfileAudioSource.userId;
+              playlistProfileAudioSource = playlistProfileAudioSource.withLoaded(audios.audios.length, audios.totalCount);
+            }
+          }
+          moreMessages = new ArrayList<>(audios.audios.length);
+          if (userId != 0) {
+            for (TdApi.Audio audio : audios.audios) {
+              moreMessages.add(newProfileAudioTrack(userId, audio));
+            }
+          }
+          break;
+        }
         case TdApi.Error.CONSTRUCTOR: {
           Log.w("prepareStack TDLib error:%s, areNew:%b", TD.toErrorString(object), areNew);
           moreMessages = null;
@@ -1432,7 +1567,7 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
   }
 
   private void ensureStackAvailability (int forceReason) {
-    if (message == null || (playlistChatId == 0 && playlistInlineQuery == null) || messageList.isEmpty() || playState == STATE_NONE) {
+    if (message == null || (playlistChatId == 0 && playlistInlineQuery == null && playlistProfileAudioSource == null) || messageList.isEmpty() || playState == STATE_NONE) {
       return;
     }
     int i = indexOfCurrentMessage();
@@ -1452,6 +1587,11 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
 
   private void prepareStack (boolean allowNewer, boolean allowOlder, int forceReason) {
     if (messageList.isEmpty()) {
+      return;
+    }
+
+    if (playlistProfileAudioSource != null) {
+      prepareProfileAudioStack(allowNewer || forceReason == FORCE_REASON_NEWER);
       return;
     }
 
@@ -1546,6 +1686,15 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
     }
   }
 
+  private void prepareProfileAudioStack (boolean allowNewer) {
+    final ProfileAudioSource source = playlistProfileAudioSource;
+    if (source == null || !allowNewer || source.isEndReached() || (messageListStateFlags & (LIST_STATE_LOADED_NEW | LIST_STATE_LOADING_NEWER)) != 0) {
+      return;
+    }
+    messageListStateFlags |= LIST_STATE_LOADING_NEWER;
+    tdlib.client().send(new TdApi.GetUserProfileAudios(source.userId, source.offset, ProfileAudioSource.LOAD_LIMIT), newStackHandler(messageListContextId, true, tdlib, 0, TdApi.MessageAudio.CONSTRUCTOR, 0, 0));
+  }
+
   public boolean isTrackListEndReached () {
     synchronized (this) {
       if (message == null || playState == STATE_NONE) {
@@ -1576,6 +1725,12 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
       boolean endReached = messages == null || messages.isEmpty();
       if (playlistInlineQuery != null) {
         endReached = endReached || StringUtils.isEmpty(playlistInlineNextOffset);
+      }
+      if (playlistProfileAudioSource != null) {
+        endReached = endReached || playlistProfileAudioSource.isEndReached();
+        if (messages != null) {
+          messages = filterNewTracks(messages);
+        }
       }
       int forceReason = FORCE_REASON_NONE;
       if (messages != null && !messages.isEmpty()) {
@@ -1801,6 +1956,36 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
 
   // Media collection from the current view controller
 
+  public static final class ProfileAudioSource {
+    public static final int LOAD_LIMIT = 100;
+
+    public final long userId;
+    public final int offset;
+    public final int totalCount;
+
+    public ProfileAudioSource (long userId, int offset, int totalCount) {
+      this.userId = userId;
+      this.offset = offset;
+      this.totalCount = totalCount;
+    }
+
+    public boolean isEndReached () {
+      return totalCount != -1 && offset >= totalCount;
+    }
+
+    private ProfileAudioSource withLoaded (int loadedCount, int totalCount) {
+      return new ProfileAudioSource(userId, loadedCount > 0 ? offset + loadedCount : Math.max(offset, totalCount), totalCount);
+    }
+
+    private ProfileAudioSource withInserted () {
+      return new ProfileAudioSource(userId, offset + 1, totalCount != -1 ? totalCount + 1 : -1);
+    }
+
+    private ProfileAudioSource withRemoved (boolean wasLoaded) {
+      return new ProfileAudioSource(userId, wasLoaded ? Math.max(0, offset - 1) : offset, totalCount != -1 ? Math.max(0, totalCount - 1) : -1);
+    }
+  }
+
   public static class PlayList {
     private final List<TdApi.Message> messages;
     private final int originIndex;
@@ -1819,6 +2004,8 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
 
     private TdApi.GetInlineQueryResults inlineQuery;
     private String inlineNextOffset;
+
+    private ProfileAudioSource profileAudioSource;
 
     /**
      * @param messages messages list in the ascending order from older to newer messages
@@ -1858,6 +2045,12 @@ public class TGPlayerController implements GlobalMessageListener, ProximityManag
       this.inlineQuery = inlineQuery;
       this.inlineNextOffset = inlineNextOffset;
       setReachedEnds(StringUtils.isEmpty(inlineNextOffset), true);
+      return this;
+    }
+
+    public PlayList setProfileAudioSource (ProfileAudioSource profileAudioSource) {
+      this.profileAudioSource = profileAudioSource;
+      setReachedEnds(profileAudioSource.isEndReached(), true);
       return this;
     }
 

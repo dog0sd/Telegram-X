@@ -606,6 +606,43 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     return title;
   }
 
+  public static String[] buildOngoingTexts (Tdlib tdlib, TdApi.Message message) {
+    String title, subtitle;
+    String fileName = null;
+    boolean isVoice = false;
+
+    if (message.content.getConstructor() != TdApi.MessageAudio.CONSTRUCTOR) {
+      title = buildPrivateTitle(tdlib, message);
+      subtitle = TD.isScheduled(message) ? Lang.getString(R.string.ScheduledMessage) : message.date != 0 ? Lang.getRelativeTimestamp(message.date, TimeUnit.SECONDS, true, 5) : null; // TODO update
+      isVoice = message.content.getConstructor() == TdApi.MessageVoiceNote.CONSTRUCTOR;
+    } else {
+      TdApi.Audio audio = ((TdApi.MessageAudio) message.content).audio;
+      title = TD.getTitle(audio);
+      subtitle = TD.getSubtitle(audio);
+      fileName = audio.fileName;
+    }
+
+    if (title != null) {
+      title = title.trim();
+    }
+    if (subtitle != null) {
+      subtitle = subtitle.trim();
+    }
+    if (title != null && subtitle != null && title.length() > 0 && subtitle.length() > 0) {
+      subtitle = isVoice && !TD.isScheduled(message) ? " " + subtitle : " — " + subtitle;
+    }
+
+    if (StringUtils.isEmpty(subtitle) && StringUtils.isEmpty(title) && fileName != null) {
+      subtitle = fileName.trim();
+    }
+
+    return new String[] {StringUtils.isEmpty(title) ? null : title, StringUtils.isEmpty(subtitle) ? null : subtitle};
+  }
+
+  public static int getOngoingTextPadding () {
+    return Screen.dp(67 + (SIZE + GAP) * 3 + OFFSET);
+  }
+
   private final DateChangeListener timeFormatListener = new DateChangeListener() {
     @Override
     public void onTimeFormatChanged () {
@@ -625,42 +662,8 @@ public class HeaderFilling extends Drawable implements TGLegacyAudioManager.Play
     }
 
     this.seekFactor = 0f;
-    String title, subtitle;
-    String fileName = null;
-    boolean isVoice = false;
-
-    if (playingMessage.content.getConstructor() != TdApi.MessageAudio.CONSTRUCTOR) {
-      title = buildPrivateTitle(playingMessageTdlib, playingMessage);
-      if (TD.isScheduled(playingMessage)) {
-        subtitle = Lang.getString(R.string.ScheduledMessage);
-      } else if (playingMessage.date != 0) {
-        subtitle = Lang.getRelativeTimestamp(playingMessage.date, TimeUnit.SECONDS, true, 5);
-      } else {
-        subtitle = null;
-      }
-      isVoice = playingMessage.content.getConstructor() == TdApi.MessageVoiceNote.CONSTRUCTOR;
-    } else {
-      TdApi.Audio audio = ((TdApi.MessageAudio) playingMessage.content).audio;
-      title = TD.getTitle(audio);
-      subtitle = TD.getSubtitle(audio);
-      fileName = audio.fileName;
-    }
-
-    if (title != null) {
-      title = title.trim();
-    }
-    if (subtitle != null) {
-      subtitle = subtitle.trim();
-    }
-    if (title != null && subtitle != null && title.length() > 0 && subtitle.length() > 0) {
-      subtitle = isVoice && !TD.isScheduled(playingMessage) ? " " + subtitle : " — " + subtitle;
-    }
-
-    if (StringUtils.isEmpty(subtitle) && StringUtils.isEmpty(title) && fileName != null) {
-      subtitle = fileName.trim();
-    }
-
-    setText(StringUtils.isEmpty(title) ? null : title, StringUtils.isEmpty(subtitle) ? null : subtitle, Screen.dp(67 + (SIZE + GAP) * 3 + OFFSET));
+    String[] texts = buildOngoingTexts(playingMessageTdlib, playingMessage);
+    setText(texts[0], texts[1], getOngoingTextPadding());
   }
 
   private void drawOngoingAudio (Canvas c, int playerTop, float rectWidth, int playerBottom) {

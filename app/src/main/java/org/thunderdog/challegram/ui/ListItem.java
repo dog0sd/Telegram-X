@@ -169,6 +169,9 @@ public class ListItem {
 
   public static final int TYPE_FOUND_TOPIC = 146;
 
+  public static final int TYPE_PROFILE_AUDIO = 147;
+  public static final int TYPE_EMPTY_OFFSET_NO_PADDING = 148;
+
   public static final int TYPE_CHAT_EMPTY = 1000;
   public static final int TYPE_MESSAGE = 1001;
   public static final int TYPE_MESSAGE_MEDIA = 1002;

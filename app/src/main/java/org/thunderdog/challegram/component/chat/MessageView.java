@@ -55,6 +55,7 @@ import org.thunderdog.challegram.player.TGPlayerController;
 import org.thunderdog.challegram.receiver.RefreshRateLimiter;
 import org.thunderdog.challegram.telegram.RightId;
 import org.thunderdog.challegram.telegram.TdlibManager;
+import org.thunderdog.challegram.telegram.TdlibProfileAudioManager;
 import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.Screen;
@@ -1038,6 +1039,21 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
         } else {
           strings.append(playListAddMode == TGPlayerController.ADD_MODE_RESTORE ? R.string.PlayListRestore : R.string.PlayListAdd);
           icons.append(R.drawable.baseline_playlist_add_24);
+        }
+      }
+      if (allMessages.length == 1 && msg.canBeSaved() && Td.isAudio(singleMessage.content)) {
+        TdApi.Audio audio = ((TdApi.MessageAudio) singleMessage.content).audio;
+        Boolean isProfileAudio = TdlibProfileAudioManager.canBeProfileAudio(audio) ? msg.tdlib().profileAudio().isProfileAudio(audio.audio.id) : null;
+        if (isProfileAudio == null) {
+          msg.tdlib().profileAudio().prefetch(audio);
+        } else if (isProfileAudio) {
+          ids.append(R.id.btn_removeFromProfile);
+          strings.append(R.string.AudioRemoveFromProfile);
+          icons.append(R.drawable.baseline_remove_circle_24);
+        } else {
+          ids.append(R.id.btn_addToProfile);
+          strings.append(R.string.AudioAddToProfile);
+          icons.append(R.drawable.baseline_account_circle_24);
         }
       }
     }

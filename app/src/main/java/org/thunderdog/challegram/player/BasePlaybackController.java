@@ -44,7 +44,7 @@ public abstract class BasePlaybackController implements TGPlayerController.Track
   protected @Nullable TdApi.Message object;
 
   public final boolean comparePlayingObject (@NonNull Tdlib tdlib, @NonNull TdApi.Message object) {
-    return this.tdlib != null && this.tdlib == tdlib && this.object != null && this.object.chatId == object.chatId && this.object.id == object.id && TD.getFileId(this.object) == TD.getFileId(object);
+    return this.tdlib != null && this.tdlib == tdlib && this.object != null && this.object.chatId == object.chatId && this.object.id == object.id && TD.getFileId(this.object) == TD.getFileId(object) && TGPlayerController.compareProfileAudioOwners(this.object, object);
   }
 
   protected final void destroy () {

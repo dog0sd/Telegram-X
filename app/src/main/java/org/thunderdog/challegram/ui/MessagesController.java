@@ -6193,6 +6193,17 @@ public class MessagesController extends ViewController<MessagesController.Argume
       } else if (id == R.id.btn_addToPlaylist) {
         TdlibManager.instance().player().addToPlayList(selectedMessage.getMessage());
         return true;
+      } else if (id == R.id.btn_addToProfile || id == R.id.btn_removeFromProfile) {
+        TdApi.Message message = selectedMessage.getMessage();
+        if (Td.isAudio(message.content)) {
+          TdApi.Audio audio = ((TdApi.MessageAudio) message.content).audio;
+          if (id == R.id.btn_addToProfile) {
+            tdlib.profileAudio().add(audio, () -> UI.showToast(R.string.AudioAddedToProfile, Toast.LENGTH_SHORT));
+          } else {
+            tdlib.profileAudio().remove(audio, () -> UI.showToast(R.string.AudioRemovedFromProfile, Toast.LENGTH_SHORT));
+          }
+        }
+        return true;
       } else if (id == R.id.btn_downloadFile) {
         if (!selectedMessage.canBeSaved()) {
           context().tooltipManager().builder(itemView).show(tdlib, R.string.ChannelNoSave).hideDelayed();

@@ -83,6 +83,7 @@ import org.thunderdog.challegram.v.EditText;
 import org.thunderdog.challegram.widget.AvatarView;
 import org.thunderdog.challegram.widget.BetterChatView;
 import org.thunderdog.challegram.widget.ChartLayout;
+import org.thunderdog.challegram.widget.ProfileAudioBarView;
 import org.thunderdog.challegram.widget.CheckBoxView;
 import org.thunderdog.challegram.widget.CustomTextView;
 import org.thunderdog.challegram.widget.DoubleTextView;
@@ -466,6 +467,8 @@ public class SettingsAdapter extends RecyclerView.Adapter<SettingHolder> impleme
     // Override
   }
 
+  protected void setProfileAudio (ListItem item, ProfileAudioBarView view) { }
+
   protected void setMembersList (ListItem item, int position, RecyclerView recyclerView) {
     // Override
   }
@@ -810,6 +813,12 @@ public class SettingsAdapter extends RecyclerView.Adapter<SettingHolder> impleme
               case ListItem.TYPE_ATTACH_LOCATION_BIG: {
                 if (ok = view instanceof MediaLocationPlaceView) {
                   setPlace(item, position, (MediaLocationPlaceView) view, true);
+                }
+                break;
+              }
+              case ListItem.TYPE_PROFILE_AUDIO: {
+                if (ok = view instanceof ProfileAudioBarView) {
+                  setProfileAudio(item, (ProfileAudioBarView) view);
                 }
                 break;
               }
@@ -1569,6 +1578,10 @@ public class SettingsAdapter extends RecyclerView.Adapter<SettingHolder> impleme
       }
       case ListItem.TYPE_CUSTOM_SINGLE: {
         setCustom(item, holder, position);
+        break;
+      }
+      case ListItem.TYPE_PROFILE_AUDIO: {
+        setProfileAudio(item, (ProfileAudioBarView) holder.itemView);
         break;
       }
       case ListItem.TYPE_WEBSITES_EMPTY:

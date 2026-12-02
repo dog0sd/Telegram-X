@@ -457,6 +457,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
   private final TdlibSingleUnreadReactionsManager unreadReactionsManager;
   private final TdlibEditMediaManager editMediaManager;
   private final TdlibMessageViewer messageViewer;
+  private final TdlibProfileAudioManager profileAudioManager;
 
   private final HashSet<Long> channels = new HashSet<>();
   private final LongSparseLongArray accessibleChatTimers = new LongSparseLongArray();
@@ -622,6 +623,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
       Log.v("INITIALIZATION: Tdlib.messageViewer -> %dms", SystemClock.uptimeMillis() - ms);
       ms = SystemClock.uptimeMillis();
     }
+    this.profileAudioManager = new TdlibProfileAudioManager(this);
     this.unreadReactionsManager = new TdlibSingleUnreadReactionsManager(this);
     this.editMediaManager = new TdlibEditMediaManager(this);
     this.applicationConfigJson = settings().getApplicationConfig();
@@ -2420,6 +2422,10 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
 
   public TdlibMessageViewer messageViewer () {
     return messageViewer;
+  }
+
+  public TdlibProfileAudioManager profileAudio () {
+    return profileAudioManager;
   }
 
   public TdlibQuickAckManager qack () {
@@ -7532,6 +7538,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     activeEmojiReactions = null;
     closeBirthdayUsers = null;
     speechRecognitionTrial = null;
+    profileAudioManager.reset();
   }
 
   private void resetOptions () {
@@ -10672,6 +10679,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
       }
       case TdApi.UpdateUserFullInfo.CONSTRUCTOR: {
         cache.onUpdateUserFull((TdApi.UpdateUserFullInfo) update);
+        profileAudioManager.onUpdateUserFull((TdApi.UpdateUserFullInfo) update);
         break;
       }
       case TdApi.UpdateUserStatus.CONSTRUCTOR: {

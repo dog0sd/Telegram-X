@@ -34,6 +34,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.Toast;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -56,6 +57,7 @@ import org.thunderdog.challegram.loader.ImageApicFile;
 import org.thunderdog.challegram.loader.ImageFile;
 import org.thunderdog.challegram.loader.ImageReceiver;
 import org.thunderdog.challegram.navigation.BackHeaderButton;
+import org.thunderdog.challegram.navigation.HeaderButton;
 import org.thunderdog.challegram.navigation.HeaderView;
 import org.thunderdog.challegram.navigation.Menu;
 import org.thunderdog.challegram.navigation.MoreDelegate;
@@ -66,6 +68,7 @@ import org.thunderdog.challegram.support.ViewSupport;
 import org.thunderdog.challegram.telegram.TGLegacyManager;
 import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.telegram.TdlibFilesManager;
+import org.thunderdog.challegram.telegram.TdlibProfileAudioManager;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.DrawAlgorithms;
@@ -98,6 +101,7 @@ import me.vkryl.core.ColorUtils;
 import me.vkryl.core.MathUtils;
 import me.vkryl.core.StringUtils;
 import me.vkryl.core.collection.IntList;
+import tgx.td.Td;
 
 public class PlaybackController extends ViewController<Void> implements Menu, MoreDelegate, View.OnClickListener, TGPlayerController.TrackListChangeListener, TGPlayerController.TrackListener, TdlibFilesManager.FileListener, TGPlayerController.PlayListBuilder, TGLegacyManager.EmojiLoadListener {
   public PlaybackController (Context context, Tdlib tdlib) {
@@ -161,6 +165,7 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
     }
     long playListChatId = tdlib.context().player().getPlayListChatId();
     int playFlags = tdlib.context().player().getPlaybackSessionFlags();
+    updateProfileAudioUserId();
     ArrayList<ListItem> tracks = new ArrayList<>(trackList.size() + 2);
     tracks.add(new ListItem(ListItem.TYPE_ZERO_VIEW));
     int trackIndex = buildList(tracks, tdlib, currentTrack, trackList, playListChatId, playFlags);
@@ -173,7 +178,11 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
       @Override
       protected void setInfo (ListItem item, int position, ListInfoView infoView) {
         if (tdlib.context().player().isTrackListEndReached()) {
-          infoView.showInfo(Lang.getCharSequence(R.string.format_tracksAndDuration, Lang.pluralBold(R.string.xAudios, getTrackCount()), Strings.buildDuration(totalTracksDuration)));
+          CharSequence info = Lang.getCharSequence(R.string.format_tracksAndDuration, Lang.pluralBold(R.string.xAudios, getTrackCount()), Strings.buildDuration(totalTracksDuration));
+          if (profileAudioUserId != 0) {
+            info = Lang.getCharSequence(R.string.format_profilePlaylistInfo, getProfilePlaylistTitle(), info);
+          }
+          infoView.showInfo(info);
         } else {
           infoView.showProgress();
         }
@@ -313,10 +322,24 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
             toPosition = trackCount - toPosition - 1;
           }
           moveTrack(fromPosition, toPosition, true);
+          TdApi.Message track = ((InlineResultCommon) ((ListItem) viewHolder.itemView.getTag()).getData()).getMessage();
+          if (isMyProfileTrack(track)) {
+            movedProfileTrack = track;
+          }
           return true;
         }
 
         return false;
+      }
+
+      @Override
+      public void clearView (@NonNull RecyclerView recyclerView, @NonNull RecyclerView.ViewHolder viewHolder) {
+        super.clearView(recyclerView, viewHolder);
+        if (movedProfileTrack != null) {
+          TdApi.Message track = movedProfileTrack;
+          movedProfileTrack = null;
+          saveProfileTrackPosition(track);
+        }
       }
 
       @Override
@@ -453,11 +476,12 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
   private boolean restoreNewEndReached, restoreOldEndReached;
   private List<TdApi.Message> restoreRemovedMessages;
 
-  private void savePlayListInformation (long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages) {
+  private void savePlayListInformation (long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages, @Nullable TGPlayerController.ProfileAudioSource profileAudioSource) {
     if (canRestoreList) {
       throw new IllegalStateException();
     }
     this.canRestoreList = true;
+    this.restoreProfileAudioSource = profileAudioSource;
     this.restorePlayListChatId = playListChatId;
     this.restorePlayListMaxMessageId = playListMaxMessageId;
     this.restorePlayListMinMessageId = playListMinMessageId;
@@ -500,6 +524,9 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
     TGPlayerController.PlayList playList = new TGPlayerController.PlayList(trackList, foundIndex);
     playList.setPlayListFlags(playFlags & TGPlayerController.PLAYLIST_FLAGS_MASK);
     playList.setPlayListSource(restorePlayListChatId, restorePlayListMaxMessageId, restorePlayListMinMessageId);
+    if (restoreProfileAudioSource != null) {
+      playList.setProfileAudioSource(restoreProfileAudioSource);
+    }
     playList.setRemovedMessages(restoreRemovedMessages);
     playList.setReachedEnds(restoreNewEndReached, restoreOldEndReached);
     canRestoreList = false;
@@ -509,6 +536,96 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
   @Override
   public boolean wouldReusePlayList (TdApi.Message fromMessage, boolean isReverse, boolean hasAltered, List<TdApi.Message> trackList, long playListChatId) {
     return true;
+  }
+
+  private long profileAudioUserId;
+  private @Nullable TGPlayerController.ProfileAudioSource restoreProfileAudioSource;
+  private HeaderButton addProfileAudioButton;
+  private @Nullable TdApi.Message movedProfileTrack;
+
+  private void updateProfileAudioUserId () {
+    TGPlayerController.ProfileAudioSource source = tdlib.context().player().getProfileAudioSource(tdlib);
+    this.profileAudioUserId = source != null ? source.userId : 0;
+    if (addProfileAudioButton != null) {
+      addProfileAudioButton.setVisibility(isMyProfilePlaylist() ? View.VISIBLE : View.GONE);
+    }
+  }
+
+  private boolean isMyProfilePlaylist () {
+    return profileAudioUserId != 0 && tdlib.isSelfUserId(profileAudioUserId);
+  }
+
+  private boolean isMyProfileTrack (TdApi.Message track) {
+    return isMyProfilePlaylist() && TGPlayerController.isProfileAudioTrack(track);
+  }
+
+  private String getProfilePlaylistTitle () {
+    if (isMyProfilePlaylist()) {
+      return Lang.getString(R.string.ProfilePlaylistMine);
+    }
+    return Lang.getString(R.string.ProfilePlaylist, tdlib.cache().userFirstName(profileAudioUserId));
+  }
+
+  private static @Nullable TdApi.Audio getTrackAudio (TdApi.Message track) {
+    return Td.isAudio(track.content) ? ((TdApi.MessageAudio) track.content).audio : null;
+  }
+
+  private boolean canAddToProfile (TdApi.Message track) {
+    return (track.chatId == 0 || track.canBeSaved) && TdlibProfileAudioManager.canBeProfileAudio(getTrackAudio(track));
+  }
+
+  private @Nullable Boolean isInProfile (TdApi.Message track) {
+    if (isMyProfileTrack(track)) {
+      return true;
+    }
+    TdApi.Audio audio = getTrackAudio(track);
+    return audio != null ? tdlib.profileAudio().isProfileAudio(audio.audio.id) : null;
+  }
+
+  private void addToProfile (TdApi.Message track) {
+    TdApi.Audio audio = getTrackAudio(track);
+    if (audio != null) {
+      tdlib.profileAudio().add(audio, () -> UI.showToast(R.string.AudioAddedToProfile, Toast.LENGTH_SHORT));
+    }
+  }
+
+  private void removeFromProfile (TdApi.Message track) {
+    TdApi.Audio audio = getTrackAudio(track);
+    if (audio == null) {
+      return;
+    }
+    tdlib.profileAudio().remove(audio, () -> {
+      UI.showToast(R.string.AudioRemovedFromProfile, Toast.LENGTH_SHORT);
+      if (!isDestroyed() && profileAudioUserId != 0 && tdlib.context().player().getProfileAudioSource(tdlib) == null) {
+        navigateBack();
+      }
+    });
+  }
+
+  private void saveProfileTrackPosition (TdApi.Message track) {
+    List<TdApi.Message> trackList = tdlib.context().player().getTrackList();
+    if (trackList == null || !isMyProfileTrack(track)) {
+      return;
+    }
+    int index = -1;
+    for (int i = 0; i < trackList.size(); i++) {
+      if (TGPlayerController.compareTracks(trackList.get(i), track)) {
+        index = i;
+        break;
+      }
+    }
+    if (index == -1) {
+      return;
+    }
+    int afterFileId = 0;
+    for (int i = index - 1; i >= 0; i--) {
+      TdApi.Message previousTrack = trackList.get(i);
+      if (TGPlayerController.isProfileAudioTrack(previousTrack)) {
+        afterFileId = TD.getFileId(previousTrack);
+        break;
+      }
+    }
+    tdlib.profileAudio().move(TD.getFileId(track), afterFileId);
   }
 
   // item
@@ -707,6 +824,7 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
       }
       tdlib.context().player().addTrackListener(tdlib, item.getMessage(), this);
       tdlib.files().subscribe(item.getTrackFile(), this);
+      tdlib.profileAudio().prefetch(item.getTrackAudio());
       prefixProgress = TD.getFileOffsetProgress(item.getTrackFile());
       progress = TD.getFilePrefixProgress(item.getTrackFile());
     }
@@ -782,6 +900,7 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
     int prevSize = tracks.size() - 2;
 
     canRestoreList = false;
+    updateProfileAudioUserId();
 
     tracks.clear();
     ArrayUtils.ensureCapacity(tracks, trackList.size() + 1);
@@ -930,18 +1049,25 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
   }
 
   @Override
-  public void onTrackListClose (Tdlib tdlib, long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages) {
+  public void onTrackListClose (Tdlib tdlib, long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages, @Nullable TGPlayerController.ProfileAudioSource profileAudioSource) {
     playPauseButton.setIsPlaying(false, true);
     if (currentItem != null) {
       currentItem.setIsTrackCurrent(false);
       setItem((InlineResultCommon) this.tracks.get(1).getData(), false);
       coverView.setDurations(-1, -1);
     }
-    savePlayListInformation(playListChatId, playListMaxMessageId, playListMinMessageId, newEndReached, oldEndReached, removedMessages);
+    savePlayListInformation(playListChatId, playListMaxMessageId, playListMinMessageId, newEndReached, oldEndReached, removedMessages, profileAudioSource);
   }
 
   private void removeTrack (final InlineResultCommon common) {
-    if (currentItem != null) {
+    if (currentItem != null && isMyProfileTrack(common.getMessage())) {
+      showOptions(Lang.getStringBold(R.string.AudioRemoveFromProfileConfirm, TD.getPerformerAndTitle(common.getTrackAudio())), new int[]{R.id.btn_delete, R.id.btn_cancel}, new String[]{Lang.getString(R.string.AudioRemoveFromProfile), Lang.getString(R.string.Cancel)}, new int[] {OptionColor.RED, OptionColor.NORMAL}, new int[] {R.drawable.baseline_remove_circle_24, R.drawable.baseline_cancel_24}, (itemView, id) -> {
+        if (id == R.id.btn_delete) {
+          removeFromProfile(common.getMessage());
+        }
+        return true;
+      });
+    } else if (currentItem != null) {
       showOptions(Lang.getStringBold(R.string.PlayListRemoveTrack, common.getTrackTitle() + " – " + common.getTrackSubtitle()), new int[]{R.id.btn_delete, R.id.btn_cancel}, new String[]{Lang.getString(R.string.PlayListRemove), Lang.getString(R.string.Cancel)}, new int[] {OptionColor.RED, OptionColor.NORMAL}, new int[] {R.drawable.baseline_remove_circle_24, R.drawable.baseline_cancel_24}, (itemView, id) -> {
         if (id == R.id.btn_delete) {
           tdlib.context().player().removeTrack(common.getMessage(), true);
@@ -2288,6 +2414,9 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
   @Override
   public void fillMenuItems (int id, HeaderView header, LinearLayout menu) {
     if (id == R.id.menu_player) {
+      addProfileAudioButton = header.addButton(menu, R.id.menu_btn_addProfileAudio, R.drawable.baseline_playlist_add_24, 49f, this, ColorId.NONE);
+      addProfileAudioButton.setThemeColorId(ColorId.white, ColorId.headerLightIcon, coverView.getActualCollapseFactor());
+      addProfileAudioButton.setVisibility(isMyProfilePlaylist() ? View.VISIBLE : View.GONE);
       header.addMoreButton(menu, this, ColorId.NONE)
         .setThemeColorId(ColorId.white, ColorId.headerLightIcon, coverView.getActualCollapseFactor());
     }
@@ -2295,7 +2424,9 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
 
   @Override
   public void onMenuItemPressed (int id, View view) {
-    if (id == R.id.menu_btn_more) {
+    if (id == R.id.menu_btn_addProfileAudio) {
+      tdlib.ui().pickProfileAudios(this);
+    } else if (id == R.id.menu_btn_more) {
       IntList ids = new IntList(3);
       StringList strings = new StringList(3);
 
@@ -2325,6 +2456,22 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
         strings.append(R.string.PlayListReverse);
       }
 
+      Boolean isInProfile = canAddToProfile(message) ? isInProfile(message) : null;
+      if (isInProfile == null) {
+        tdlib.profileAudio().prefetch(getTrackAudio(message));
+      } else if (isInProfile) {
+        ids.append(R.id.btn_removeFromProfile);
+        strings.append(R.string.AudioRemoveFromProfile);
+      } else {
+        ids.append(R.id.btn_addToProfile);
+        strings.append(R.string.AudioAddToProfile);
+      }
+
+      if (isMyProfilePlaylist()) {
+        ids.append(R.id.btn_profileAudioPrivacy);
+        strings.append(R.string.ProfileMusicPrivacy);
+      }
+
       showMore(ids.get(), strings.get(), 0);
     }
   }
@@ -2335,6 +2482,12 @@ public class PlaybackController extends ViewController<Void> implements Menu, Mo
       ShareController c = new ShareController(context, tdlib);
       c.setArguments(new ShareController.Args(currentItem.getMessage()).setAllowCopyLink(true));
       c.show();
+    } else if (id == R.id.btn_addToProfile) {
+      addToProfile(currentItem.getMessage());
+    } else if (id == R.id.btn_removeFromProfile) {
+      removeFromProfile(currentItem.getMessage());
+    } else if (id == R.id.btn_profileAudioPrivacy) {
+      tdlib.ui().openProfileAudioPrivacy(this);
     } else if (id == R.id.btn_showInPlaylist) {
       highlightCurrentItem();
     } else if (id == R.id.btn_reverseOrder) {

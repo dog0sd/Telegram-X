@@ -417,7 +417,7 @@ public class AudioController extends BasePlaybackController implements TGAudio.P
 
   @UiThread
   @Override
-  public void onTrackListClose (Tdlib tdlib, long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages) {
+  public void onTrackListClose (Tdlib tdlib, long playListChatId, long playListMaxMessageId, long playListMinMessageId, boolean newEndReached, boolean oldEndReached, List<TdApi.Message> removedMessages, @Nullable TGPlayerController.ProfileAudioSource profileAudioSource) {
     if (playbackMode != PLAYBACK_MODE_EXOPLAYER_LIST) {
       return;
     }

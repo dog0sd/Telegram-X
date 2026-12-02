@@ -24,6 +24,7 @@ import android.widget.LinearLayout;
 
 import androidx.annotation.DrawableRes;
 import androidx.annotation.IntDef;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.collection.SparseArrayCompat;
@@ -85,6 +86,7 @@ import org.thunderdog.challegram.util.StringList;
 import org.thunderdog.challegram.util.text.Text;
 import org.thunderdog.challegram.util.text.TextColorSets;
 import org.thunderdog.challegram.util.text.TextWrapper;
+import org.thunderdog.challegram.widget.ProfileAudioBarView;
 
 import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
@@ -114,6 +116,7 @@ public class SettingsController extends ViewController<Void> implements
   private ComplexHeaderView headerCell;
   private ComplexRecyclerView contentView;
   private SettingsAdapter adapter;
+  private ProfileAudioSection profileAudioSection;
 
   public SettingsController (Context context, Tdlib tdlib) {
     super(context, tdlib);
@@ -136,6 +139,7 @@ public class SettingsController extends ViewController<Void> implements
   public void onFocus () {
     super.onFocus();
     contentView.setFactorLocked(false);
+    updateDropPlayerAllowance();
     stickerSetsPreloader.preloadStickers();
     emojiPacksPreloader.preloadStickers();
     if (!oneShot) {
@@ -183,6 +187,15 @@ public class SettingsController extends ViewController<Void> implements
   @Override
   protected int getFloatingButtonId () {
     return R.drawable.baseline_edit_24;
+  }
+
+  @Override
+  protected boolean useDropPlayer () {
+    return profileAudioSection == null || profileAudioSection.isDropPlayerAllowed(getProfileAudioDockFactor());
+  }
+
+  private float getProfileAudioDockFactor () {
+    return contentView != null ? 1f - contentView.getScrollFactor() : 1f;
   }
 
   @Override
@@ -478,7 +491,20 @@ public class SettingsController extends ViewController<Void> implements
     ViewSupport.setThemedBackground(contentView, ColorId.background, this);
     this.contentView.setLayoutManager(new LinearLayoutManager(context, RecyclerView.VERTICAL, false));
     this.contentView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    this.contentView.addOnScrollListener(new RecyclerView.OnScrollListener() {
+      @Override
+      public void onScrolled (@NonNull RecyclerView recyclerView, int dx, int dy) {
+        profileAudioSection.setDockFactor(recyclerView, getProfileAudioDockFactor());
+        updateDropPlayerAllowance();
+      }
+    });
     this.adapter = new SettingsAdapter(this) {
+      @Override
+      protected void setProfileAudio (ListItem item, ProfileAudioBarView view) {
+        profileAudioSection.bind(view, getProfileAudioDockFactor());
+      }
+
+
       @Override
       public void setValuedSetting (ListItem item, SettingView view, boolean isUpdate) {
         boolean hasError = false;
@@ -648,11 +674,14 @@ public class SettingsController extends ViewController<Void> implements
       }
     };
     this.adapter.setOnLongClickListener(this);
+    this.profileAudioSection = new ProfileAudioSection(this, adapter, tdlib.myUserId());
 
     List<ListItem> items = adapter.getItems();
-    ArrayUtils.ensureCapacity(items, 27);
+    ArrayUtils.ensureCapacity(items, 29);
 
-    items.add(new ListItem(ListItem.TYPE_EMPTY_OFFSET));
+    items.add(new ListItem(ListItem.TYPE_EMPTY_OFFSET_NO_PADDING));
+    items.add(ProfileAudioSection.newItem());
+    items.add(new ListItem(ListItem.TYPE_SEPARATOR_FULL));
     if (Settings.instance().showPeerIds()) {
       items.add(new ListItem(ListItem.TYPE_INFO_SETTING, R.id.btn_peer_id, R.drawable.baseline_identifier_24, R.string.UserId).setContentStrings(R.string.LoadingInformation, R.string.LoadingInformation));
       items.add(new ListItem(ListItem.TYPE_SEPARATOR));
@@ -815,6 +844,7 @@ public class SettingsController extends ViewController<Void> implements
 
     tdlib.cache().addMyUserListener(this);
     setMyUserId(tdlib.myUserId());
+    profileAudioSection.subscribe();
     tdlib.listeners().subscribeToConnectivityUpdates(this);
     tdlib.listeners().subscribeToSessionUpdates(this);
     tdlib.listeners().addOptionsListener(this);
@@ -941,6 +971,7 @@ public class SettingsController extends ViewController<Void> implements
       this.userFull = userFull;
       checkBirthdate();
       setBio(userFull.bio);
+      profileAudioSection.setFirstAudio(userFull.firstProfileAudio);
     });
   }
 
@@ -1019,6 +1050,7 @@ public class SettingsController extends ViewController<Void> implements
     super.destroy();
     tdlib.cache().removeMyUserListener(this);
     setMyUserId(0);
+    profileAudioSection.unsubscribe();
     tdlib.listeners().unsubscribeFromConnectivityUpdates(this);
     tdlib.listeners().unsubscribeFromStickerUpdates(this);
     tdlib.listeners().unsubscribeFromSessionUpdates(this);

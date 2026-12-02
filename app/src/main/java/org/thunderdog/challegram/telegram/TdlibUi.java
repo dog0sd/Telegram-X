@@ -14,8 +14,12 @@
  */
 package org.thunderdog.challegram.telegram;
 
+import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.ActivityNotFoundException;
+import android.content.ClipData;
 import android.content.Context;
+import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
@@ -79,6 +83,7 @@ import org.thunderdog.challegram.navigation.SettingsWrap;
 import org.thunderdog.challegram.navigation.SettingsWrapBuilder;
 import org.thunderdog.challegram.navigation.TooltipOverlayView;
 import org.thunderdog.challegram.navigation.ViewController;
+import org.thunderdog.challegram.player.TGPlayerController;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.theme.PropertyId;
 import org.thunderdog.challegram.theme.Theme;
@@ -108,6 +113,7 @@ import org.thunderdog.challegram.ui.EditRightsController;
 import org.thunderdog.challegram.ui.EditUsernameController;
 import org.thunderdog.challegram.ui.InstantViewController;
 import org.thunderdog.challegram.ui.ListItem;
+import org.thunderdog.challegram.ui.PlaybackController;
 import org.thunderdog.challegram.ui.TopicNotificationsController;
 import org.thunderdog.challegram.ui.ForumTopicsController;
 import org.thunderdog.challegram.ui.MainController;
@@ -167,6 +173,7 @@ import java.lang.annotation.Retention;
 import java.lang.annotation.RetentionPolicy;
 import java.util.ArrayList;
 import java.util.Calendar;
+import java.util.LinkedHashSet;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -8885,5 +8892,82 @@ public class TdlibUi extends Handler {
         act.run();
       }
     }
+  }
+
+  public void openProfileAudios (ViewController<?> context, long userId, @NonNull List<TdApi.Audio> audios, int totalCount, int startIndex) {
+    playProfileAudios(userId, audios, totalCount, startIndex);
+    PlaybackController c = new PlaybackController(context.context(), tdlib);
+    if (c.prepare() != -1) {
+      context.navigateTo(c);
+    }
+  }
+
+  private void playProfileAudios (long userId, @NonNull List<TdApi.Audio> audios, int totalCount, int startIndex) {
+    TGPlayerController player = tdlib.context().player();
+    TGPlayerController.ProfileAudioSource currentSource = player.getProfileAudioSource(tdlib);
+    boolean isSamePlayList = currentSource != null && currentSource.userId == userId;
+    TdApi.Message startTrack = TGPlayerController.newProfileAudioTrack(userId, audios.get(startIndex));
+    if (TGPlayerController.compareTracks(player.getCurrentTrack(), startTrack)) {
+      if (isSamePlayList) {
+        return;
+      }
+      player.stopPlayback(false);
+    }
+    player.playPauseMessage(tdlib, startTrack, new TGPlayerController.PlayListBuilder() {
+      @Override
+      public TGPlayerController.PlayList buildPlayList (TdApi.Message fromMessage) {
+        List<TdApi.Message> tracks = new ArrayList<>(audios.size());
+        for (TdApi.Audio audio : audios) {
+          tracks.add(TGPlayerController.newProfileAudioTrack(userId, audio));
+        }
+        return new TGPlayerController.PlayList(tracks, startIndex).setProfileAudioSource(new TGPlayerController.ProfileAudioSource(userId, audios.size(), totalCount));
+      }
+
+      @Override
+      public boolean wouldReusePlayList (TdApi.Message fromMessage, boolean isReverse, boolean hasAltered, List<TdApi.Message> trackList, long playListChatId) {
+        return isSamePlayList;
+      }
+    });
+  }
+
+  public void pickProfileAudios (ViewController<?> context) {
+    BaseActivity activity = context.context();
+    Intent intent = new Intent(Intent.ACTION_GET_CONTENT)
+      .addCategory(Intent.CATEGORY_OPENABLE)
+      .setType("audio/*")
+      .putExtra(Intent.EXTRA_ALLOW_MULTIPLE, true);
+    activity.putActivityResultHandler(Intents.ACTIVITY_RESULT_PROFILE_AUDIO, (requestCode, resultCode, data) -> {
+      if (resultCode != Activity.RESULT_OK || data == null) {
+        return;
+      }
+      LinkedHashSet<Uri> uris = new LinkedHashSet<>();
+      Uri dataUri = data.getData();
+      if (dataUri != null) {
+        uris.add(dataUri);
+      }
+      ClipData clipData = data.getClipData();
+      if (clipData != null) {
+        for (int i = 0; i < clipData.getItemCount(); i++) {
+          Uri uri = clipData.getItemAt(i).getUri();
+          if (uri != null) {
+            uris.add(uri);
+          }
+        }
+      }
+      tdlib.profileAudio().addFiles(uris);
+    });
+    try {
+      activity.startActivityForResult(intent, Intents.ACTIVITY_RESULT_PROFILE_AUDIO);
+    } catch (ActivityNotFoundException e) {
+      activity.putActivityResultHandler(Intents.ACTIVITY_RESULT_PROFILE_AUDIO, null);
+      UI.showToast(R.string.NoFilePicker, Toast.LENGTH_SHORT);
+      Log.e("Cannot open audio picker", e);
+    }
+  }
+
+  public void openProfileAudioPrivacy (ViewController<?> context) {
+    SettingsPrivacyKeyController c = new SettingsPrivacyKeyController(context.context(), tdlib);
+    c.setArguments(new SettingsPrivacyKeyController.Args(new TdApi.UserPrivacySettingShowProfileAudio()));
+    context.navigateTo(c);
   }
 }
