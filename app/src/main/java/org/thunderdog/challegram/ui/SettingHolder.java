@@ -109,6 +109,7 @@ import org.thunderdog.challegram.widget.PageBlockView;
 import org.thunderdog.challegram.widget.PageBlockWrapView;
 import org.thunderdog.challegram.widget.ProgressComponentView;
 import org.thunderdog.challegram.widget.RadioView;
+import org.thunderdog.challegram.widget.ReactionAddView;
 import org.thunderdog.challegram.widget.ReactionCheckboxSettingsView;
 import org.thunderdog.challegram.widget.ScalableTextView;
 import org.thunderdog.challegram.widget.ScoutFrameLayout;
@@ -267,6 +268,9 @@ public class SettingHolder extends RecyclerView.ViewHolder {
       }
       case ListItem.TYPE_EDITTEXT_WITH_PHOTO: {
         return Screen.dp(86f);
+      }
+      case ListItem.TYPE_REACTION_ADD: {
+        return ReactionAddView.getDefaultHeight();
       }
       case ListItem.TYPE_REACTION_CHECKBOX: {
         return Screen.dp(60f);
@@ -1224,6 +1228,15 @@ public class SettingHolder extends RecyclerView.ViewHolder {
         view.init(tdlib);
         view.setOnClickListener(onClickListener);
         view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(104)));
+        if (themeProvider != null) {
+          themeProvider.addThemeInvalidateListener(view);
+        }
+        return new SettingHolder(view);
+      }
+      case ListItem.TYPE_REACTION_ADD: {
+        ReactionAddView view = new ReactionAddView(context);
+        view.setOnClickListener(onClickListener);
+        view.setLayoutParams(new RecyclerView.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ReactionAddView.getDefaultHeight()));
         if (themeProvider != null) {
           themeProvider.addThemeInvalidateListener(view);
         }
