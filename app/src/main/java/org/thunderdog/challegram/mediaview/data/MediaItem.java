@@ -94,6 +94,7 @@ public class MediaItem implements MessageSourceProvider, InvalidateContentProvid
   // Remote stuff
   private ImageFile previewImageFile, blurredPreviewImageFile;
   private TdApi.File targetFile;
+  private TdApi.File mirrorSource;
   private FileProgressComponent fileProgress;
   private boolean needCreateGalleryFileProgress;
 
@@ -321,9 +322,11 @@ public class MediaItem implements MessageSourceProvider, InvalidateContentProvid
       width = height = Screen.dp(100f);
     }
 
+    this.mirrorSource = isDocument && !isWebp && targetSize != null ? targetSize.photo : null;
     setMiniThumbnail(photo.minithumbnail);
     if (previewSize != null) {
       this.previewImageFile = new ImageFile(tdlib, previewSize.photo);
+      this.previewImageFile.setMirrorSource(mirrorSource);
       this.previewImageFile.setScaleType(ImageFile.FIT_CENTER);
       this.previewImageFile.setNeedCancellation(true);
       if (isWebp) {
@@ -825,6 +828,7 @@ public class MediaItem implements MessageSourceProvider, InvalidateContentProvid
       return null;
     if (thumbImageMiniThumb == null) {
       thumbImageMiniThumb = new ImageFileLocal(miniThumbnail.getBytes(), true);
+      thumbImageMiniThumb.setMirrorSource(mirrorSource);
       thumbImageMiniThumb.setScaleType(ImageFile.CENTER_CROP);
     }
     return thumbImageMiniThumb;
@@ -846,9 +850,11 @@ public class MediaItem implements MessageSourceProvider, InvalidateContentProvid
       if (file == null) {
         if (miniThumbnail != null) {
           thumbImageFile = new ImageFileLocal(miniThumbnail.getBytes(), true);
+          thumbImageFile.setMirrorSource(mirrorSource);
           thumbImageFile.setScaleType(ImageFile.CENTER_CROP);
 
           thumbImageFileNoScale = new ImageFileLocal(miniThumbnail.getBytes(), false);
+          thumbImageFileNoScale.setMirrorSource(mirrorSource);
           thumbImageFileNoScale.setScaleType(ImageFile.FIT_CENTER);
 
           return noScale ? thumbImageFileNoScale : thumbImageFile;
@@ -870,6 +876,10 @@ public class MediaItem implements MessageSourceProvider, InvalidateContentProvid
       thumbImageFileNoScale.setScaleType(ImageFile.FIT_CENTER);
       thumbImageFileNoScale.setNoBlur();
       thumbImageFileNoScale.setSize(size);
+      if (mirrorSource != null && file.id != mirrorSource.id) {
+        thumbImageFile.setMirrorSource(mirrorSource);
+        thumbImageFileNoScale.setMirrorSource(mirrorSource);
+      }
     }
     return noScale ? thumbImageFileNoScale : thumbImageFile;
   }
@@ -1696,6 +1706,7 @@ public class MediaItem implements MessageSourceProvider, InvalidateContentProvid
   private void setMiniThumbnail (TdApi.Minithumbnail miniThumbnail) {
     if (miniThumbnail != null) {
       this.miniThumbnail = new ImageFileLocal(miniThumbnail);
+      this.miniThumbnail.setMirrorSource(mirrorSource);
       this.miniThumbnail.setScaleType(ImageFile.FIT_CENTER);
       this.miniThumbnail.setNeedCancellation(true);
     } else {
