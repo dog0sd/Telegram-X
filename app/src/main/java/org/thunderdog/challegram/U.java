@@ -137,6 +137,7 @@ import org.thunderdog.challegram.tool.Intents;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.TGMimeType;
 import org.thunderdog.challegram.tool.UI;
+import org.thunderdog.challegram.ui.InstantViewController;
 import org.thunderdog.challegram.ui.TextController;
 import org.thunderdog.challegram.unsorted.AppContext;
 import org.thunderdog.challegram.util.AppBuildInfo;
@@ -158,6 +159,7 @@ import java.io.RandomAccessFile;
 import java.lang.ref.SoftReference;
 import java.lang.reflect.Method;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.text.SimpleDateFormat;
 import java.util.ArrayList;
@@ -1347,6 +1349,14 @@ public class U {
       mimeType = U.resolveMimeType(file.getPath(), extension);
     }
 
+    if (!org.thunderdog.challegram.unsorted.Settings.instance().getNewSetting(
+            org.thunderdog.challegram.unsorted.Settings.SETTING_FLAG_NO_IN_APP_MARKDOWN
+        ) &&
+        TGMimeType.isMarkdown(extension, mimeType) &&
+        openMarkdown(context, displayName, file, mimeType, viewCount)) {
+      return;
+    }
+
     if ((!StringUtils.isEmpty(extension) && TGMimeType.isPlainTextExtension(extension)) || (!StringUtils.isEmpty(mimeType) && TGMimeType.isPlainTextMimeType(mimeType))) {
       TextController c;
       c = new TextController(context.context(), context.tdlib());
@@ -1366,6 +1376,39 @@ public class U {
     }
 
     UI.showToast(R.string.NoAppToOpen, Toast.LENGTH_SHORT);
+  }
+
+  private static boolean openMarkdown (
+      TdlibDelegate context,
+      String displayName,
+      File file,
+      String mimeType,
+      int viewCount
+  ) {
+    if (file.length() > Config.MAX_MARKDOWN_FILE_SIZE) {
+      return false;
+    }
+    try (FileInputStream in = new FileInputStream(file); ByteArrayOutputStream out = new ByteArrayOutputStream((int) file.length())) {
+      byte[] buffer = new byte[8192];
+      int read;
+      while ((read = in.read(buffer)) != -1) {
+        out.write(buffer, 0, read);
+      }
+      String title = StringUtils.isEmpty(displayName) ? file.getName() : displayName;
+      TextController.Arguments sourceArguments =
+          TextController.Arguments.fromFile(title, file.getPath(), mimeType).setViews(viewCount);
+      InstantViewController c = new InstantViewController(context.context(), context.tdlib());
+      c.setArguments(InstantViewController.Args.forMarkdown(
+          title,
+          out.toString(StandardCharsets.UTF_8.name()),
+          sourceArguments
+      ));
+      UI.navigateTo(c);
+      return true;
+    } catch (Throwable t) {
+      Log.e("Cannot open markdown file", t);
+      return false;
+    }
   }
 
   private static Method hiddenDurationScale;
