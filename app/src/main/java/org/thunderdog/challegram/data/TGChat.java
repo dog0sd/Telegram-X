@@ -1247,7 +1247,16 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
       counter.getScaledWidth(ChatView.getTimePaddingLeft()) +
       mentionCounter.getScaledWidth(ChatView.getTimePaddingLeft()) +
       reactionsCounter.getScaledWidth(ChatView.getTimePaddingLeft())
-    );
+    ) + (isOpenButtonShown() ? ChatView.getOpenButtonWidth() + ChatView.getTimePaddingLeft() : 0);
+  }
+
+  public boolean isOpenButtonShown () {
+    if (chat == null || isArchive() || getSource() != null || !ChatId.isUserChat(chat.id)) {
+      return false;
+    }
+    TdApi.User user = tdlib.chatUser(chat);
+    return user != null && user.type.getConstructor() == TdApi.UserTypeBot.CONSTRUCTOR && ((TdApi.UserTypeBot) user.type).hasMainWebApp &&
+      counter.getVisibility() == 0f && mentionCounter.getVisibility() == 0f && reactionsCounter.getVisibility() == 0f;
   }
 
   public Counter getCounter () {

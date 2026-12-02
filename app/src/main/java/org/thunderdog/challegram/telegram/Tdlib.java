@@ -8902,9 +8902,41 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
 
   // Updates: ATTACH MENU BOTS
 
+  private TdApi.AttachmentMenuBot[] attachmentMenuBots = new TdApi.AttachmentMenuBot[0];
+
   @TdlibThread
   private void updateAttachmentMenuBots (TdApi.UpdateAttachmentMenuBots update) {
-    // TODO
+    synchronized (dataLock) {
+      this.attachmentMenuBots = update.bots;
+    }
+  }
+
+  public @Nullable TdApi.AttachmentMenuBot attachmentMenuBot (long botUserId) {
+    synchronized (dataLock) {
+      for (TdApi.AttachmentMenuBot bot : attachmentMenuBots) {
+        if (bot.botUserId == botUserId) {
+          return bot;
+        }
+      }
+      return null;
+    }
+  }
+
+  public boolean isAttachmentMenuBotAdded (long botUserId) {
+    TdApi.AttachmentMenuBot bot = attachmentMenuBot(botUserId);
+    return bot != null && bot.isAdded;
+  }
+
+  public static boolean supportsChat (TdApi.AttachmentMenuBot bot, TdApi.Chat chat, long botUserId) {
+    final int chatType = chat.type.getConstructor();
+    if (chatType == TdApi.ChatTypePrivate.CONSTRUCTOR) {
+      return ((TdApi.ChatTypePrivate) chat.type).userId == botUserId ? bot.supportsBotChats : bot.supportsUserChats;
+    } else if (chatType == TdApi.ChatTypeBasicGroup.CONSTRUCTOR) {
+      return bot.supportsGroupChats;
+    } else if (chatType == TdApi.ChatTypeSupergroup.CONSTRUCTOR) {
+      return ((TdApi.ChatTypeSupergroup) chat.type).isChannel ? bot.supportsChannelChats : bot.supportsGroupChats;
+    }
+    return false;
   }
 
   @TdlibThread

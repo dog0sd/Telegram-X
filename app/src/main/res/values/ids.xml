@@ -201,6 +201,7 @@
   <item type="id" name="controller_media_simple" />
   <item type="id" name="controller_encryptionKey" />
   <item type="id" name="controller_webkit" />
+  <item type="id" name="controller_webApp" />
   <item type="id" name="controller_blocked" />
   <item type="id" name="controller_passcode" />
   <item type="id" name="controller_passcodeSetup" />
@@ -265,6 +266,7 @@
   <item type="id" name="msg_emoji" />
   <item type="id" name="msg_attach" />
   <item type="id" name="msg_command" />
+  <item type="id" name="msg_webApp" />
   <item type="id" name="msg_send" />
   <item type="id" name="msg_bottom" />
   <item type="id" name="msg_list" />
@@ -503,6 +505,10 @@
   <item type="id" name="btn_notificationSettings" />
   <item type="id" name="btn_callSettings" />
   <item type="id" name="btn_privacySettings" />
+  <item type="id" name="btn_webAppPermissionCamera" />
+  <item type="id" name="btn_webAppPermissionMicrophone" />
+  <item type="id" name="btn_webAppPermissionLocation" />
+  <item type="id" name="btn_webAppPermissionBiometry" />
   <item type="id" name="btn_languageSettings" />
   <item type="id" name="btn_stickerSettings" />
   <item type="id" name="btn_themeSettings" />
@@ -907,6 +913,12 @@
   <item type="id" name="btn_localContacts" />
   <item type="id" name="btn_gmailContacts" />
   <item type="id" name="btn_close" />
+  <item type="id" name="btn_addToHomeScreen" />
+  <item type="id" name="btn_webAppTerms" />
+  <item type="id" name="btn_webAppPrivacyPolicy" />
+  <item type="id" name="btn_removeFromAttachmentMenu" />
+  <item type="id" name="btn_openBotApp" />
+  <item type="id" name="btn_verifyAge" />
   <item type="id" name="btn_replace" />
   <item type="id" name="btn_toggleEnlarge" />
   <item type="id" name="btn_toggleShowAbove" />

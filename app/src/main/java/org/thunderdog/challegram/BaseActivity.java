@@ -136,6 +136,7 @@ import org.thunderdog.challegram.util.ActivityPermissionResult;
 import org.thunderdog.challegram.util.AppUpdater;
 import org.thunderdog.challegram.util.KonfettiBuilder;
 import org.thunderdog.challegram.util.Permissions;
+import org.thunderdog.challegram.webapp.WebAppDock;
 import org.thunderdog.challegram.widget.BaseRootLayout;
 import org.thunderdog.challegram.widget.DragDropLayout;
 import org.thunderdog.challegram.widget.ForceTouchView;
@@ -293,6 +294,21 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
       rootView.addView(view, i);
     } else {
       rootView.addView(view);
+    }
+  }
+
+  private @Nullable WebAppDock webAppDock;
+
+  public WebAppDock webAppDock () {
+    if (webAppDock == null) {
+      webAppDock = new WebAppDock(this);
+    }
+    return webAppDock;
+  }
+
+  public void setContentBottomInset (int inset) {
+    if (contentView.getPaddingBottom() != inset) {
+      contentView.setPadding(0, 0, 0, inset);
     }
   }
 
@@ -2114,7 +2130,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
         PopupLayout window = windows.get(i);
         View boundView = window.getBoundView();
         ViewController<?> boundController = window.getBoundController();
-        if (isContextual(boundView) || (byNavigation && boundView instanceof StickerSetWrap) || (boundView instanceof MediaLayout && !((navigation.getCurrentStackItem() instanceof MessagesController) || (((MediaLayout) boundView).getMode() == MediaLayout.MODE_AVATAR_PICKER))) || (byNavigation && isContextual(boundController)) ) {
+        if (isContextual(boundView) || (byNavigation && boundView instanceof StickerSetWrap) || (boundView instanceof MediaLayout && !((navigation.getCurrentStackItem() instanceof MessagesController) || (((MediaLayout) boundView).getMode() == MediaLayout.MODE_AVATAR_PICKER) || ((MediaLayout) boundView).isStandalonePicker())) || (byNavigation && isContextual(boundController)) ) {
           window.hideWindow(true);
         }
       }
@@ -3270,7 +3286,19 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
         statusBar.setTranslationY(translationY);
       }
       camera.setContentShadowTop(translationY + contentHeight);
+      if (webAppDock != null) {
+        webAppDock.applyCameraTranslation(translationY);
+      }
       updateHackyOverlaysPositions();
+    }
+  }
+
+  private void applyCameraTranslationToPopups () {
+    for (PopupLayout window : windows) {
+      if (window.needHideUnderCamera()) {
+        window.setTranslationY(-window.getMeasuredHeight() * cameraFactor);
+        window.setVisibility(cameraFactor == 1f ? View.INVISIBLE : View.VISIBLE);
+      }
     }
   }
 
@@ -3292,6 +3320,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
       this.cameraFactor = factor;
       checkCameraUi();
       applyContentTranslation(contentView);
+      applyCameraTranslationToPopups();
       camera.setAppearFactor(factor, byDrag, isGrowing);
       if (byDrag && cameraAnimator != null) {
         cameraAnimator.forceFactor(factor);
@@ -3437,6 +3466,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
     camera.setMode(options.mode, options.readyListener);
     camera.setAvatarPickerMode(options.avatarPickerMode);
     camera.setQrListener(options.qrCodeListener, options.qrModeSubtitle, options.qrModeDebug);
+    camera.setQrCustomOptions(options.qrModeSubtitleText, options.qrAcceptAnyData);
     camera.setMediaEditorDelegates(options.delegate, options.selectDelegate, options.sendDelegate);
     if (needCreateCamera) {
       camera.getValue(); // Ensure view creation
@@ -3489,6 +3519,11 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
   }
 
   private void onCameraCompletelyClosed () { // contentView is fully visible & user is not dragging
+    if (cameraOptions != null && cameraOptions.closeListener != null) {
+      Runnable closeListener = cameraOptions.closeListener;
+      cameraOptions.closeListener = null;
+      closeListener.run();
+    }
     camera.onCleanAfterHide();
     rootView.removeView(camera.getValue());
     setIsCameraPrepared(false);
@@ -3829,6 +3864,7 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
   public static final int ORIENTATION_FLAG_CROP = 1 << 6;
   public static final int ORIENTATION_FLAG_PROXIMITY = 1 << 7;
   public static final int ORIENTATION_FLAG_CAMERA = 1 << 8;
+  public static final int ORIENTATION_FLAG_WEB_APP = 1 << 9;
 
   private int orientationFlags;
 

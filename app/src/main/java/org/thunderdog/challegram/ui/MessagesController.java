@@ -117,6 +117,7 @@ import org.thunderdog.challegram.component.chat.StickerSuggestionAdapter;
 import org.thunderdog.challegram.component.chat.TdlibSingleUnreadReactionsManager;
 import org.thunderdog.challegram.component.chat.TopBarView;
 import org.thunderdog.challegram.component.chat.VoiceVideoButtonView;
+import org.thunderdog.challegram.component.chat.WebAppMenuButton;
 import org.thunderdog.challegram.component.chat.WallpaperAdapter;
 import org.thunderdog.challegram.component.chat.WallpaperRecyclerView;
 import org.thunderdog.challegram.component.chat.WallpaperView;
@@ -371,6 +372,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
   private CameraAccessImageView mediaButton;
   private InvisibleImageView cameraButton, scheduleButton;
   private InvisibleImageView commandButton;
+  private WebAppMenuButton webAppMenuButton;
+  private @Nullable String webAppMenuButtonUrl;
   private @Nullable SilentButton silentButton;
 
   private HapticMenuHelper sendAsMenu;
@@ -775,6 +778,13 @@ public class MessagesController extends ViewController<MessagesController.Argume
         protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
           super.onMeasure(widthMeasureSpec, heightMeasureSpec);
           updateButtonsY();
+          checkWebAppMenuButtonMaxWidth();
+        }
+
+        @Override
+        public void setInputPlaceholder (CharSequence placeholder, CharSequence placeholderSubtitle, int iconId) {
+          super.setInputPlaceholder(placeholder, placeholderSubtitle, iconId);
+          checkWebAppMenuButtonMaxWidth();
         }
 
         @Override
@@ -1134,6 +1144,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       @Override
       protected void onMeasure (int widthMeasureSpec, int heightMeasureSpec) {
         super.onMeasure(widthMeasureSpec, heightMeasureSpec);
+        checkWebAppMenuButtonMaxWidth();
         if (inputView != null && getMeasuredWidth() > 0) {
           inputView.checkPlaceholderWidth();
         }
@@ -1211,6 +1222,18 @@ public class MessagesController extends ViewController<MessagesController.Argume
     commandButton.setLayoutParams(lp);
     Views.setClickable(commandButton);
     updateCommandButton(0);
+
+    RelativeLayout.LayoutParams webAppParams = new RelativeLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, Screen.dp(49f));
+    webAppParams.addRule(RelativeLayout.ALIGN_PARENT_TOP);
+    webAppParams.addRule(Lang.rtl() ? RelativeLayout.ALIGN_PARENT_RIGHT : RelativeLayout.ALIGN_PARENT_LEFT);
+    webAppMenuButton = new WebAppMenuButton(context);
+    webAppMenuButton.setId(R.id.msg_webApp);
+    webAppMenuButton.setCallback(button -> applyWebAppMenuButtonShift());
+    addThemeInvalidateListener(webAppMenuButton);
+    webAppMenuButton.setOnClickListener(this);
+    webAppMenuButton.setVisibility(View.INVISIBLE);
+    webAppMenuButton.setLayoutParams(webAppParams);
+    Views.setClickable(webAppMenuButton);
 
     if (Config.NEED_SILENT_BROADCAST) {
       lp = new LinearLayout.LayoutParams(Screen.dp(ATTACH_BUTTONS_WIDTH), Screen.dp(49f));
@@ -1474,6 +1497,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     contentView.addView(goToPrevFoundMessageButtonBadge);
 
     if (previewMode == PREVIEW_MODE_NONE) {
+      contentView.addView(webAppMenuButton);
       contentView.addView(emojiButton);
       contentView.addView(attachButtons);
       contentView.addView(sendButton);
@@ -2122,6 +2146,8 @@ public class MessagesController extends ViewController<MessagesController.Argume
         lastCmdResource == R.drawable.baseline_keyboard_24) {
         toggleCommandsKeyboard();
       }
+    } else if (viewId == R.id.msg_webApp) {
+      onWebAppMenuButtonClick();
     } else if (viewId == R.id.btn_search_prev) {
       manager.moveToNextResult(false);
     } else if (viewId == R.id.btn_search_next) {
@@ -2948,6 +2974,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       updateCommandButton(0);
       botHelper = null;
     }
+    updateWebAppMenuButton();
 
     liveLocation = new LiveLocationHelper(context, tdlib, chat.id, getMessageTopicId(), liveLocationView, false, this);
     liveLocation.init();
@@ -3376,7 +3403,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       if (replyBarView != null) {
         replyBarView.setVisibility(View.VISIBLE);
       }
-      emojiButton.setVisibility(View.VISIBLE);
+      setEmojiButtonVisibility(View.VISIBLE);
       if (notEmpty) {
         attachButtons.setVisibility(View.INVISIBLE);
         sendButton.setVisibility(View.VISIBLE);
@@ -3396,7 +3423,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
         replyBarView.setVisibility(View.GONE);
       }
       bottomShadowView.setVisibility(View.GONE);
-      emojiButton.setVisibility(View.GONE);
+      setEmojiButtonVisibility(View.GONE);
       attachButtons.setVisibility(View.GONE);
       sendButton.setVisibility(View.GONE);
       messageSenderButton.setVisibility(View.GONE);
@@ -7551,6 +7578,78 @@ public class MessagesController extends ViewController<MessagesController.Argume
     }
   }
 
+  private void updateWebAppMenuButton () {
+    if (webAppMenuButton == null) {
+      return;
+    }
+    TdApi.BotMenuButton menuButton = null;
+    if (chat != null && tdlib.isBotChat(chat)) {
+      TdApi.UserFullInfo full = tdlib.cache().userFull(TD.getUserId(chat));
+      if (full != null && full.botInfo != null && full.botInfo.menuButton != null && !StringUtils.isEmpty(full.botInfo.menuButton.url)) {
+        menuButton = full.botInfo.menuButton;
+      }
+    }
+    this.webAppMenuButtonUrl = menuButton != null ? menuButton.url : null;
+    webAppMenuButton.setText(menuButton != null ? menuButton.text : null);
+    checkWebAppMenuButtonMaxWidth();
+    checkWebAppMenuButtonVisibility();
+  }
+
+  private void checkWebAppMenuButtonMaxWidth () {
+    if (webAppMenuButton == null || inputView == null || inputView.getMeasuredWidth() == 0) {
+      return;
+    }
+    webAppMenuButton.setMaxWidth(inputView.getMeasuredWidth() - getHorizontalInputPadding() - Screen.dp(InputView.PADDING_START));
+  }
+
+  private void updateWebAppMenuButtonExpanded (boolean animated) {
+    if (webAppMenuButton == null || inputView == null) {
+      return;
+    }
+    boolean expanded = inputView.getText().length() == 0 && !isEditingMessage() && !getKeyboardState() && !emojiShown && !commandsShown;
+    webAppMenuButton.setExpanded(expanded, animated && getParentOrSelf().isAttachedToNavigationController());
+  }
+
+  private void checkWebAppMenuButtonVisibility () {
+    if (webAppMenuButton == null) {
+      return;
+    }
+    webAppMenuButton.setVisibility(webAppMenuButtonUrl != null ? emojiButton.getVisibility() : View.GONE);
+    applyWebAppMenuButtonShift();
+  }
+
+  private void applyWebAppMenuButtonShift () {
+    int shift = webAppMenuButton != null && webAppMenuButton.getVisibility() == View.VISIBLE ? webAppMenuButton.getCurrentWidth() : 0;
+    if (emojiButton != null) {
+      RelativeLayout.LayoutParams ep = (RelativeLayout.LayoutParams) emojiButton.getLayoutParams();
+      int margin = Lang.rtl() ? ep.rightMargin : ep.leftMargin;
+      if (margin != shift) {
+        if (Lang.rtl()) {
+          ep.rightMargin = shift;
+        } else {
+          ep.leftMargin = shift;
+        }
+        emojiButton.setLayoutParams(ep);
+      }
+    }
+    if (inputView != null) {
+      int start = Screen.dp(InputView.PADDING_START) + shift;
+      int end = Screen.dp(InputView.PADDING_END);
+      if (Lang.rtl()) {
+        inputView.setPadding(end, inputView.getPaddingTop(), start, inputView.getPaddingBottom());
+      } else {
+        inputView.setPadding(start, inputView.getPaddingTop(), end, inputView.getPaddingBottom());
+      }
+    }
+  }
+
+  private void onWebAppMenuButtonClick () {
+    if (chat == null || StringUtils.isEmpty(webAppMenuButtonUrl)) {
+      return;
+    }
+    tdlib.ui().openWebAppFromMenu(this, chat.id, TD.getUserId(chat), webAppMenuButtonUrl, null);
+  }
+
   private void updateCommandButton (int resource) {
     if (resource == 0) {
       if (commandButton.setVisible(false)) {
@@ -7602,6 +7701,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     if (this.commandsShown != commandsShown) {
       this.commandsShown = commandsShown;
       updateBottomWrapOffset();
+      updateWebAppMenuButtonExpanded(true);
     }
   }
 
@@ -7726,6 +7826,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
 
     sendButton.setTranslationY(y);
     emojiButton.setTranslationY(y);
+    if (webAppMenuButton != null) {
+      webAppMenuButton.setTranslationY(y);
+    }
     attachButtons.setTranslationY(y);
     messageSenderButton.setTranslationY(y);
 
@@ -8899,9 +9002,12 @@ public class MessagesController extends ViewController<MessagesController.Argume
       if (commandsShown && keyboardLayout != null) {
         keyboardLayout.onKeyboardStateChanged(visible);
       }
+      updateWebAppMenuButtonExpanded(true);
       return result;
     } else {
-      return super.onKeyboardStateChanged(visible);
+      boolean result = super.onKeyboardStateChanged(visible);
+      updateWebAppMenuButtonExpanded(false);
+      return result;
     }
   }
 
@@ -9063,6 +9169,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
       updateEmojiStatus();
       setTextFormattingLayoutVisible(textInputHasSelection);
       updateBottomWrapOffset();
+      updateWebAppMenuButtonExpanded(animated);
 
       if (inputView != null) {
         inputView.setActionModeVisibility(!textInputHasSelection || !emojiShown);
@@ -9876,7 +9983,9 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void checkSendButton (boolean animated) {
-    setSendVisible(inputView.getText().length() > 0 || isEditingMessage() || hasAttachedFiles(), animated && getParentOrSelf().isAttachedToNavigationController());
+    boolean canAnimate = animated && getParentOrSelf().isAttachedToNavigationController();
+    setSendVisible(inputView.getText().length() > 0 || isEditingMessage() || hasAttachedFiles(), canAnimate);
+    updateWebAppMenuButtonExpanded(animated);
   }
 
   private void displaySendButton () {
@@ -9900,13 +10009,18 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   private void displayEmojiButton () {
-    emojiButton.setVisibility(View.VISIBLE);
+    setEmojiButtonVisibility(View.VISIBLE);
     emojiButton.setOnClickListener(this);
   }
 
   private void hideEmojiButton () {
-    emojiButton.setVisibility(View.INVISIBLE);
+    setEmojiButtonVisibility(View.INVISIBLE);
     emojiButton.setOnClickListener(null);
+  }
+
+  private void setEmojiButtonVisibility (int visibility) {
+    emojiButton.setVisibility(visibility);
+    checkWebAppMenuButtonVisibility();
   }
 
   public SendButton getSendButton () {
@@ -11466,6 +11580,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
     tdlib.ui().post(() -> {
       if (chat != null && TD.getUserId(chat) == userId) {
         updateBottomBar(true);
+        updateWebAppMenuButton();
       }
     });
   }
@@ -12306,7 +12421,7 @@ public class MessagesController extends ViewController<MessagesController.Argume
   }
 
   public boolean isCameraButtonVisibleOnAttachPanel () {
-    return !canSelectSender();
+    return !canSelectSender() && (chat == null || !tdlib.isBotChat(chat));
   }
 
   public HapticMenuHelper.MenuItem createHapticSenderItem (int id, TdApi.MessageSender sender, boolean useUsername, boolean isLocked) {

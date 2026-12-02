@@ -129,6 +129,8 @@ public class CameraController extends ViewController<Void> implements CameraDele
   private String savedQrCodeData;
   private boolean qrCodeConfirmed;
   private int qrSubtitleRes;
+  private @Nullable String qrSubtitleText;
+  private boolean qrAcceptAnyData;
   private boolean qrModeDebug;
   private @AvatarPickerMode int avatarPickerMode = AvatarPickerMode.NONE;
 
@@ -137,8 +139,16 @@ public class CameraController extends ViewController<Void> implements CameraDele
     this.qrSubtitleRes = subtitleRes;
     this.qrModeDebug = qrModeDebug;
     if (this.cameraMode == MODE_QR && rootLayout != null) {
-      rootLayout.setQrModeSubtitle(subtitleRes);
+      rootLayout.setQrModeSubtitle(subtitleRes, qrSubtitleText);
       rootLayout.setQrMode(true, qrModeDebug);
+    }
+  }
+
+  public void setQrCustomOptions (@Nullable String subtitleText, boolean acceptAnyData) {
+    this.qrSubtitleText = subtitleText;
+    this.qrAcceptAnyData = acceptAnyData;
+    if (this.cameraMode == MODE_QR && rootLayout != null) {
+      rootLayout.setQrModeSubtitle(qrSubtitleRes, subtitleText);
     }
   }
 
@@ -766,7 +776,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
       flashButton.setVisibility(View.GONE);
       blurView.setVisibility(View.GONE);
       rootLayout.setQrMode(true, qrModeDebug);
-      rootLayout.setQrModeSubtitle(qrSubtitleRes);
+      rootLayout.setQrModeSubtitle(qrSubtitleRes, qrSubtitleText);
     } else {
       switchCameraButton.setVisibility(View.VISIBLE);
       flashButton.setVisibility(View.VISIBLE);
@@ -1616,7 +1626,7 @@ public class CameraController extends ViewController<Void> implements CameraDele
 
   @Override
   public void onQrCodeFound (String qrCodeData, @Nullable RectF boundingBox, int height, int width, int rotation, boolean isLegacyZxing) {
-    if (qrCodeListener != null && !qrCodeData.isEmpty() && (qrCodeData.startsWith("tg://") || qrCodeData.startsWith(context.currentTdlib().tMeUrl())) && !qrCodeConfirmed) {
+    if (qrCodeListener != null && !qrCodeData.isEmpty() && (qrAcceptAnyData || qrCodeData.startsWith("tg://") || qrCodeData.startsWith(context.currentTdlib().tMeUrl())) && !qrCodeConfirmed) {
       savedQrCodeData = qrCodeData;
       rootLayout.setQrCorner(boundingBox, height, width, rotation, isLegacyZxing);
     }

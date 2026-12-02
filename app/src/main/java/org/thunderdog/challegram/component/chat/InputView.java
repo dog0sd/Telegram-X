@@ -145,6 +145,9 @@ import tgx.td.Td;
 
 public class InputView extends NoClipEditText implements InlineSearchContext.Callback, InlineResultsWrap.PickListener, RtlCheckListener, FinalNewLineFilter.Callback, CustomEmojiSurfaceProvider, Destroyable {
   public static final boolean USE_ANDROID_SELECTION_FIX = true;
+  public static final float PADDING_START = 60f;
+  public static final float PADDING_END = 55f;
+  private static final float PLACEHOLDER_ICON_WIDTH = 20f;
   private final TextPaint paint;
 
   private Text placeholderTitle;
@@ -210,9 +213,9 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     setTextSize(TypedValue.COMPLEX_UNIT_SP, 18f);
     final int verticalPadding = Screen.dp(12f);
     if (Lang.rtl()) {
-      setPadding(Screen.dp(55f), verticalPadding, Screen.dp(60f), verticalPadding);
+      setPadding(Screen.dp(PADDING_END), verticalPadding, Screen.dp(PADDING_START), verticalPadding);
     } else {
-      setPadding(Screen.dp(60f), verticalPadding, Screen.dp(55f), verticalPadding);
+      setPadding(Screen.dp(PADDING_START), verticalPadding, Screen.dp(PADDING_END), verticalPadding);
     }
     setImeOptions(EditorInfo.IME_FLAG_NO_EXTRACT_UI);
     setInputType(getInputType() | EditorInfo.TYPE_TEXT_FLAG_CAP_SENTENCES | EditorInfo.TYPE_TEXT_FLAG_MULTI_LINE);
@@ -968,9 +971,13 @@ public class InputView extends NoClipEditText implements InlineSearchContext.Cal
     return UI.inUiThread() && boundController.getParentOrSelf().needsTempUpdates() && boundController.getParentOrSelf().isFocused();
   }
 
+  public int getPlaceholderWidth () {
+    return (int) Math.ceil(U.measureText(placeholderTitleText, paint)) + Screen.dp(placeholderIcon != null ? PLACEHOLDER_ICON_WIDTH : 0);
+  }
+
   public void checkPlaceholderWidth () {
     if ((lastPlaceholderRes != 0 || !StringUtils.isEmpty(placeholderTitleText) || placeholderIcon != null) && controller != null) {
-      int availWidth = Math.max(0, getMeasuredWidth() - controller.getHorizontalInputPadding() - getPaddingLeft() - Screen.dp(placeholderIcon != null ? 20 : 0));
+      int availWidth = Math.max(0, getMeasuredWidth() - controller.getHorizontalInputPadding() - getPaddingLeft() - Screen.dp(placeholderIcon != null ? PLACEHOLDER_ICON_WIDTH : 0));
       if (this.lastPlaceholderAvailWidth != availWidth) {
         this.lastPlaceholderAvailWidth = availWidth;
 

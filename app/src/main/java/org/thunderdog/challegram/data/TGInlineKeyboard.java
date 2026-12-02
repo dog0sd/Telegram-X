@@ -1150,9 +1150,16 @@ public class TGInlineKeyboard {
       switch (type.getConstructor()) {
         case TdApi.InlineKeyboardButtonTypeBuy.CONSTRUCTOR:
         case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR:
-        case TdApi.InlineKeyboardButtonTypeWebApp.CONSTRUCTOR:
           // TODO
           break;
+
+        case TdApi.InlineKeyboardButtonTypeWebApp.CONSTRUCTOR: {
+          TdApi.Message msg = parent.getMessage();
+          long botUserId = msg.viaBotUserId != 0 ? msg.viaBotUserId : Td.getSenderUserId(msg);
+          String url = ((TdApi.InlineKeyboardButtonTypeWebApp) type).url;
+          context.context.tdlib().ui().openWebAppFromButton(context.context.controller(), parent.getChatId(), botUserId, url, openParameters(currentContextId, view));
+          break;
+        }
 
         case TdApi.InlineKeyboardButtonTypeCallbackWithPassword.CONSTRUCTOR: {
           final TdApi.InlineKeyboardButtonTypeCallbackWithPassword callbackWithPassword = (TdApi.InlineKeyboardButtonTypeCallbackWithPassword) type;

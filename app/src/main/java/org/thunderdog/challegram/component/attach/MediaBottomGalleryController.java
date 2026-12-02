@@ -263,8 +263,8 @@ public class MediaBottomGalleryController extends MediaBottomBaseController<Medi
   }
 
   private void onCameraButtonClick (View v) {
-    if (mediaLayout.getMode() == MediaLayout.MODE_AVATAR_PICKER) {
-      mediaLayout.hidePopupAndOpenCamera(new ViewController.CameraOpenOptions().anchor(v)
+    if (mediaLayout.getMode() == MediaLayout.MODE_AVATAR_PICKER || mediaLayout.isStandalonePicker()) {
+      mediaLayout.hidePopupAndOpenCamera(new ViewController.CameraOpenOptions().anchor(v).allowSystem(false)
         .setAvatarPickerMode(mediaLayout.getAvatarPickerMode()).setMediaEditorDelegates(this, this, this));
       return;
     }

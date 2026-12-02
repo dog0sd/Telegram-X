@@ -21,6 +21,8 @@ import android.graphics.RectF;
 import android.graphics.drawable.Drawable;
 import android.text.TextPaint;
 import android.view.Gravity;
+import android.view.MotionEvent;
+import android.view.View;
 import android.view.ViewGroup;
 
 import androidx.annotation.Nullable;
@@ -28,6 +30,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.R;
+import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.AvatarPlaceholder;
@@ -161,6 +164,70 @@ public class ChatView extends BaseView implements TdlibSettingsManager.Preferenc
 
   public static int getTimePaddingRight () {
     return getTimePadding();
+  }
+
+  private static TextPaint getOpenButtonPaint () {
+    return Paints.getMediumTextPaint(14f, Theme.getColor(ColorId.fillingPositiveContent), false);
+  }
+
+  public static int getOpenButtonWidth () {
+    return (int) Math.ceil(U.measureText(Lang.getString(R.string.Open), getOpenButtonPaint())) + Screen.dp(14f) * 2;
+  }
+
+  private RectF getOpenButtonRect (int chatListMode) {
+    int width = getOpenButtonWidth();
+    float height = Screen.dp(28f);
+    float centerY = getCounterTop(chatListMode);
+    float left = Lang.rtl() ? getRightPadding() : getMeasuredWidth() - getRightPadding() - width;
+    RectF rectF = Paints.getRectF();
+    rectF.set(left, centerY - height / 2f, left + width, centerY + height / 2f);
+    return rectF;
+  }
+
+  private boolean openButtonPressed;
+
+  private boolean isOnOpenButton (float x, float y) {
+    return chat != null && chat.isOpenButtonShown() && getOpenButtonRect(getChatListMode()).contains(x, y);
+  }
+
+  private void setOpenButtonPressed (boolean pressed) {
+    if (this.openButtonPressed != pressed) {
+      this.openButtonPressed = pressed;
+      if (pressed) {
+        setPressed(false);
+      }
+      invalidate();
+    }
+  }
+
+  @Override
+  public void setPressed (boolean pressed) {
+    super.setPressed(pressed && !openButtonPressed);
+  }
+
+  @Override
+  public boolean onTouchEvent (MotionEvent e) {
+    final int action = e.getAction();
+    if (action == MotionEvent.ACTION_DOWN) {
+      setOpenButtonPressed(isOnOpenButton(e.getX(), e.getY()));
+    }
+    boolean result = super.onTouchEvent(e);
+    if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+      setOpenButtonPressed(false);
+    }
+    return result;
+  }
+
+  @Override
+  public void onClickAt (View view, float x, float y) {
+    if (isOnOpenButton(x, y)) {
+      ViewController<?> context = ViewController.findAncestor(this);
+      if (context != null) {
+        tdlib.ui().openMainWebApp(context, chat.getChatId(), chat.getChatUserId());
+      }
+      return;
+    }
+    super.onClickAt(view, x, y);
   }
 
   public static int getTimePaddingLeft () {
@@ -712,6 +779,17 @@ public class ChatView extends BaseView implements TdlibSettingsManager.Preferenc
     Counter reactionCounter = chat.getReactionsCounter();
     reactionCounter.draw(c, counterRight - counterRadius, counterCenterY, Gravity.RIGHT, 1f, this, chat.notificationsEnabled() ? ColorId.badgeText : ColorId.badgeMutedText);
     counterRight -= reactionCounter.getScaledWidth(getTimePaddingLeft());
+
+    if (chat.isOpenButtonShown()) {
+      RectF rectF = getOpenButtonRect(chatListMode);
+      float radius = rectF.height() / 2f;
+      c.drawRoundRect(rectF, radius, radius, Paints.fillingPaint(Theme.getColor(ColorId.fillingPositive)));
+      if (openButtonPressed) {
+        c.drawRoundRect(rectF, radius, radius, Paints.fillingPaint(ColorUtils.alphaColor(.2f, Theme.getColor(ColorId.fillingPositiveContent))));
+      }
+      TextPaint paint = getOpenButtonPaint();
+      c.drawText(Lang.getString(R.string.Open), rectF.left + Screen.dp(14f), rectF.centerY() - (paint.descent() + paint.ascent()) / 2f, paint);
+    }
 
     TdlibStatusManager.Helper status = chat.statusHelper();
     TdlibStatusManager.ChatState state = status != null ? status.drawingState() : null;

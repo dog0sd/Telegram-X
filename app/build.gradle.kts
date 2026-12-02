@@ -1094,6 +1094,12 @@ dependencies {
     libs.androidx.browser.latest
   )
   flavorImplementation(
+    libs.androidx.webkit.legacy,
+    libs.androidx.webkit.lollipop,
+    libs.androidx.webkit.marshmallow,
+    libs.androidx.webkit.latest
+  )
+  flavorImplementation(
     libs.androidx.work.runtime.legacy,
     libs.androidx.work.runtime.lollipop,
     libs.androidx.work.runtime.marshmallow,

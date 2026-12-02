@@ -2507,9 +2507,19 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
     }
 
+    if (hasMainWebApp()) {
+      items.add(new ListItem(ListItem.TYPE_SHADOW_TOP));
+      items.add(new ListItem(ListItem.TYPE_SETTING, R.id.btn_openBotApp, R.drawable.baseline_apps_24, R.string.WebAppOpenApp));
+      items.add(new ListItem(ListItem.TYPE_SHADOW_BOTTOM));
+    }
+
     addMediaItems(items);
 
     baseAdapter.setItems(items, false);
+  }
+
+  private boolean hasMainWebApp () {
+    return !isEditing() && user != null && user.type.getConstructor() == TdApi.UserTypeBot.CONSTRUCTOR && ((TdApi.UserTypeBot) user.type).hasMainWebApp;
   }
 
   @WorkerThread
@@ -4861,6 +4871,8 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       }
     } else if (viewId == R.id.btn_notifications) {
       tdlib.ui().showMuteOptions(this, chat.id, true, null);
+    } else if (viewId == R.id.btn_openBotApp) {
+      tdlib.ui().openMainWebApp(this, chat.id, user.id);
     } else if (viewId == R.id.btn_encryptionKey) {
       if (secretChat != null && secretChat.keyHash != null && secretChat.keyHash.length > 0) {
         EncryptionKeyController controller = new EncryptionKeyController(context, tdlib);

@@ -26,8 +26,11 @@ import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
 import android.text.TextUtils;
+import android.text.method.LinkMovementMethod;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.CheckBox;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import android.widget.Toast;
 
@@ -46,6 +49,7 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import org.drinkless.tdlib.Client;
 import org.drinkless.tdlib.TdApi;
+import org.json.JSONObject;
 import org.thunderdog.challegram.BaseActivity;
 import org.thunderdog.challegram.BuildConfig;
 import org.thunderdog.challegram.Log;
@@ -114,6 +118,8 @@ import org.thunderdog.challegram.ui.PhoneController;
 import org.thunderdog.challegram.ui.ProfileController;
 import org.thunderdog.challegram.ui.RequestController;
 import org.thunderdog.challegram.ui.SettingHolder;
+import org.thunderdog.challegram.ui.WebAppController;
+import org.thunderdog.challegram.webapp.WebAppStorage;
 import org.thunderdog.challegram.ui.Settings2FAController;
 import org.thunderdog.challegram.ui.SettingsCacheController;
 import org.thunderdog.challegram.ui.SettingsController;
@@ -2509,6 +2515,385 @@ public class TdlibUi extends Handler {
     });
   }
 
+  // Mini Apps (Web Apps)
+
+  private static String toWebColor (int color) {
+    return String.format("#%06X", 0xFFFFFF & color);
+  }
+
+  public static TdApi.ThemeParameters newWebAppThemeParameters () {
+    return new TdApi.ThemeParameters(
+      Theme.backgroundColor(),
+      Theme.fillingColor(),
+      Theme.headerColor(),
+      Theme.fillingColor(),
+      Theme.fillingColor(),
+      Theme.separatorColor(),
+      Theme.textAccentColor(),
+      Theme.textLinkColor(),
+      Theme.textDecentColor(),
+      Theme.textDecentColor(),
+      Theme.textRedColor(),
+      Theme.textPlaceholderColor(),
+      Theme.textLinkColor(),
+      Theme.getColor(ColorId.textLink),
+      0xFFFFFFFF
+    );
+  }
+
+  public static JSONObject newWebAppThemeJson () throws Exception {
+    JSONObject theme = new JSONObject();
+    theme.put("bg_color", toWebColor(Theme.backgroundColor()));
+    theme.put("secondary_bg_color", toWebColor(Theme.fillingColor()));
+    theme.put("header_bg_color", toWebColor(Theme.headerColor()));
+    theme.put("bottom_bar_bg_color", toWebColor(Theme.fillingColor()));
+    theme.put("section_bg_color", toWebColor(Theme.fillingColor()));
+    theme.put("section_separator_color", toWebColor(Theme.separatorColor()));
+    theme.put("text_color", toWebColor(Theme.textAccentColor()));
+    theme.put("accent_text_color", toWebColor(Theme.textLinkColor()));
+    theme.put("section_header_text_color", toWebColor(Theme.textDecentColor()));
+    theme.put("subtitle_text_color", toWebColor(Theme.textDecentColor()));
+    theme.put("destructive_text_color", toWebColor(Theme.textRedColor()));
+    theme.put("hint_color", toWebColor(Theme.textPlaceholderColor()));
+    theme.put("link_color", toWebColor(Theme.textLinkColor()));
+    theme.put("button_color", toWebColor(Theme.getColor(ColorId.textLink)));
+    theme.put("button_text_color", toWebColor(0xFFFFFFFF));
+    return theme;
+  }
+
+  private TdApi.WebAppOpenParameters newWebAppOpenParameters () {
+    return newWebAppOpenParameters(null);
+  }
+
+  private static boolean isFullscreenMode (@Nullable TdApi.WebAppOpenMode mode) {
+    return mode != null && mode.getConstructor() == TdApi.WebAppOpenModeFullScreen.CONSTRUCTOR;
+  }
+
+  private static boolean isCompactMode (@Nullable TdApi.WebAppOpenMode mode) {
+    return mode != null && mode.getConstructor() == TdApi.WebAppOpenModeCompact.CONSTRUCTOR;
+  }
+
+  private TdApi.WebAppOpenParameters newWebAppOpenParameters (@Nullable TdApi.WebAppOpenMode mode) {
+    final TdApi.WebAppOpenMode resolvedMode;
+    if (isFullscreenMode(mode)) {
+      resolvedMode = new TdApi.WebAppOpenModeFullScreen();
+    } else if (isCompactMode(mode)) {
+      resolvedMode = new TdApi.WebAppOpenModeCompact();
+    } else {
+      resolvedMode = new TdApi.WebAppOpenModeFullSize();
+    }
+    return new TdApi.WebAppOpenParameters(newWebAppThemeParameters(), WEB_APP_APPLICATION_NAME, resolvedMode);
+  }
+
+  private void showWebAppSheet (TdlibDelegate context, long botUserId, long chatId, @Nullable String keyboardButtonText, RunnableData<WebAppController> onShown) {
+    showWebAppSheet(context, botUserId, chatId, keyboardButtonText, null, null, onShown);
+  }
+
+  private void showWebAppSheet (TdlibDelegate context, long botUserId, long chatId, @Nullable String keyboardButtonText, @Nullable TdApi.WebAppOpenMode mode, RunnableData<WebAppController> onShown) {
+    showWebAppSheet(context, botUserId, chatId, keyboardButtonText, null, mode, onShown);
+  }
+
+  private void showWebAppSheet (TdlibDelegate context, long botUserId, long chatId, @Nullable String keyboardButtonText, @Nullable RunnableBool ageVerificationCallback, @Nullable TdApi.WebAppOpenMode mode, RunnableData<WebAppController> onShown) {
+    if (context.context().navigation().isDestroyed()) {
+      return;
+    }
+    if (WebAppController.restoreMinimized(context.context(), tdlib, botUserId)) {
+      return;
+    }
+    ensureWebAppTermsAccepted(context, botUserId, () -> {
+      if (context.context().navigation().isDestroyed()) {
+        return;
+      }
+      WebAppController c = new WebAppController(context.context(), tdlib);
+      c.setArguments(new WebAppController.Args(botUserId, chatId, tdlib.cache().userName(botUserId), keyboardButtonText, ageVerificationCallback, mode));
+      c.show();
+      onShown.runWithData(c);
+    });
+  }
+
+  private void ensureWebAppTermsAccepted (TdlibDelegate context, long botUserId, Runnable onAccepted) {
+    if (WebAppStorage.isTermsAccepted(tdlib.myUserId(), botUserId)) {
+      onAccepted.run();
+      return;
+    }
+    AlertDialog.Builder b = new AlertDialog.Builder(context.context(), Theme.dialogTheme());
+    b.setTitle(Lang.getString(R.string.WebAppTermsOfUse));
+    b.setMessage(Strings.buildMarkdown(context, Lang.getString(R.string.WebAppTermsMessage, Lang.getStringSecure(R.string.url_miniAppsTerms)), null));
+    b.setPositiveButton(Lang.getString(R.string.WebAppTermsAgree), (dialog, which) -> {
+      WebAppStorage.acceptTerms(tdlib.myUserId(), botUserId);
+      onAccepted.run();
+    });
+    b.setNegativeButton(Lang.getString(R.string.Cancel), (dialog, which) -> dialog.dismiss());
+    AlertDialog dialog = context.context().showAlert(b);
+    if (dialog != null) {
+      View message = dialog.findViewById(android.R.id.message);
+      if (message instanceof TextView) {
+        ((TextView) message).setMovementMethod(LinkMovementMethod.getInstance());
+      }
+    }
+  }
+
+  private void sendWebAppRequest (WebAppController c, TdApi.Function<TdApi.WebAppInfo> function) {
+    tdlib.send(function, (webAppInfo, error) -> post(() -> {
+      if (error != null) {
+        c.onWebAppError(error);
+      } else {
+        c.onWebAppReceived(webAppInfo);
+      }
+    }));
+  }
+
+  // Launched from an inline keyboard button (InlineKeyboardButtonTypeWebApp)
+  public void openWebAppFromButton (final TdlibDelegate context, final long chatId, final long botUserId, final String url, final @Nullable UrlOpenParameters openParameters) {
+    showWebAppSheet(context, botUserId, chatId, null, c ->
+      sendWebAppRequest(c, new TdApi.OpenWebApp(chatId, botUserId, url, null, null, newWebAppOpenParameters()))
+    );
+  }
+
+  // Launched from a bot menu button (BotMenuButton) or main web app entry with a known bot
+  public void openWebAppFromMenu (final TdlibDelegate context, final long chatId, final long botUserId, final String url, final @Nullable UrlOpenParameters openParameters) {
+    showWebAppSheet(context, botUserId, chatId, null, c ->
+      sendWebAppRequest(c, new TdApi.OpenWebApp(chatId, botUserId, url, null, null, newWebAppOpenParameters()))
+    );
+  }
+
+  // Launched from a t.me/attach/<bot> deep link (InternalLinkTypeAttachmentMenuBot)
+  public void openAttachmentMenuBotLink (final TdlibDelegate context, final TdApi.InternalLinkTypeAttachmentMenuBot link, final @Nullable UrlOpenParameters openParameters) {
+    withWebAppBot(context, link.botUsername, openParameters, botChat -> {
+      TdApi.User botUser = tdlib.chatUser(botChat);
+      TdApi.UserTypeBot botType = botUser != null && botUser.type.getConstructor() == TdApi.UserTypeBot.CONSTRUCTOR ? (TdApi.UserTypeBot) botUser.type : null;
+      if (botType == null || !botType.canBeAddedToAttachmentMenu) {
+        showLinkTooltip(tdlib, R.drawable.baseline_warning_24, Lang.getString(R.string.BotCantAddToAttachMenu), openParameters);
+        return;
+      }
+      tdlib.send(new TdApi.GetAttachmentMenuBot(botUser.id), (menuBot, error) -> post(() -> {
+        if (error != null) {
+          UI.showError(error);
+          return;
+        }
+        final long targetChatId = botChat.id;
+        TdApi.Chat targetChat = tdlib.chat(targetChatId);
+        if (targetChat == null || !Tdlib.supportsChat(menuBot, targetChat, botUser.id)) {
+          showLinkTooltip(tdlib, R.drawable.baseline_warning_24, Lang.getString(attachmentMenuUnsupportedRes(menuBot, targetChat, botUser.id)), openParameters);
+          return;
+        }
+        Runnable open = () -> openWebAppFromMenu(context, targetChatId, botUser.id, link.url, openParameters);
+        if (menuBot.isAdded) {
+          open.run();
+        } else {
+          confirmAddAttachmentMenuBot(context, menuBot, botUser, open);
+        }
+      }));
+    });
+  }
+
+  private int attachmentMenuUnsupportedRes (TdApi.AttachmentMenuBot menuBot, @Nullable TdApi.Chat targetChat, long botUserId) {
+    if (targetChat != null) {
+      int constructor = targetChat.type.getConstructor();
+      if (constructor == TdApi.ChatTypePrivate.CONSTRUCTOR) {
+        long userId = ((TdApi.ChatTypePrivate) targetChat.type).userId;
+        if (userId == botUserId) {
+          return R.string.BotCantOpenAttachMenuSameBot;
+        }
+        TdApi.User user = tdlib.cache().user(userId);
+        if (user != null && user.type.getConstructor() == TdApi.UserTypeBot.CONSTRUCTOR) {
+          return R.string.BotCantOpenAttachMenuBot;
+        }
+        return R.string.BotCantOpenAttachMenuUser;
+      } else if (constructor == TdApi.ChatTypeBasicGroup.CONSTRUCTOR) {
+        return R.string.BotCantOpenAttachMenuGroup;
+      } else if (constructor == TdApi.ChatTypeSupergroup.CONSTRUCTOR) {
+        return ((TdApi.ChatTypeSupergroup) targetChat.type).isChannel ? R.string.BotCantOpenAttachMenuChannel : R.string.BotCantOpenAttachMenuGroup;
+      }
+    }
+    return R.string.BotCantAddToAttachMenu;
+  }
+
+  private void confirmAddAttachmentMenuBot (TdlibDelegate context, TdApi.AttachmentMenuBot menuBot, TdApi.User botUser, Runnable onAdded) {
+    AlertDialog.Builder b = new AlertDialog.Builder(context.context(), Theme.dialogTheme());
+    b.setTitle(Lang.getString(R.string.WebAppBotAddTitle));
+    LinearLayout container = new LinearLayout(context.context());
+    container.setOrientation(LinearLayout.VERTICAL);
+    TextView messageView = new TextView(context.context());
+    messageView.setText(Strings.buildMarkdown(context, Lang.getString(R.string.WebAppBotAddMessage, TD.getUserName(botUser), Lang.getStringSecure(R.string.url_miniAppsTerms)), null));
+    messageView.setMovementMethod(LinkMovementMethod.getInstance());
+    int hPadding = Screen.dp(24f), vPadding = Screen.dp(12f);
+    messageView.setPadding(hPadding, vPadding, hPadding, 0);
+    container.addView(messageView);
+    CheckBox allowWriteCheck = null;
+    if (menuBot.requestWriteAccess) {
+      allowWriteCheck = new CheckBox(context.context());
+      allowWriteCheck.setText(Lang.getString(R.string.WebAppBotAddAllowWrite, TD.getUserName(botUser)));
+      allowWriteCheck.setPadding(hPadding, Screen.dp(4f), hPadding, 0);
+      container.addView(allowWriteCheck);
+    }
+    b.setView(container);
+    CheckBox finalAllowWriteCheck = allowWriteCheck;
+    b.setPositiveButton(Lang.getString(R.string.AddBotButton), (dialog, which) -> {
+      WebAppStorage.acceptTerms(tdlib.myUserId(), botUser.id);
+      boolean allowWrite = finalAllowWriteCheck != null && finalAllowWriteCheck.isChecked();
+      tdlib.send(new TdApi.ToggleBotIsAddedToAttachmentMenu(botUser.id, true, allowWrite), (ok, toggleError) -> post(() -> {
+        if (toggleError != null) {
+          UI.showError(toggleError);
+        } else {
+          onAdded.run();
+        }
+      }));
+    });
+    b.setNegativeButton(Lang.getString(R.string.Cancel), (dialog, which) -> dialog.dismiss());
+    context.context().showAlert(b);
+  }
+
+  // Launched from a t.me/<bot>/<appName> deep link (InternalLinkTypeWebApp)
+  public void openWebAppLink (final TdlibDelegate context, final TdApi.InternalLinkTypeWebApp link, final @Nullable UrlOpenParameters openParameters) {
+    withWebAppBot(context, link.botUsername, openParameters, botChat -> {
+      final long botUserId = tdlib.chatUserId(botChat.id);
+      tdlib.send(new TdApi.SearchWebApp(botUserId, link.webAppShortName), (foundWebApp, error) -> post(() -> {
+        if (error != null) {
+          showLinkTooltip(tdlib, R.drawable.baseline_warning_24, TD.toErrorString(error), openParameters);
+          return;
+        }
+        final RunnableBool open = allowWrite ->
+          showWebAppSheet(context, botUserId, botChat.id, null, link.mode, c ->
+            tdlib.send(new TdApi.GetWebAppLinkUrl(botChat.id, botUserId, link.webAppShortName, link.startParameter, allowWrite, newWebAppOpenParameters(link.mode)), (webAppUrl, urlError) -> post(() -> {
+              if (urlError != null) {
+                c.onWebAppError(urlError);
+              } else {
+                if (isFullscreenMode(link.mode)) {
+                  c.openFullscreen();
+                }
+                c.onWebAppReceived(new TdApi.WebAppInfo(0, webAppUrl));
+              }
+            }))
+          );
+        TdApi.User botUser = tdlib.chatUser(botChat);
+        TdApi.UserTypeBot botType = botUser != null && botUser.type.getConstructor() == TdApi.UserTypeBot.CONSTRUCTOR ? (TdApi.UserTypeBot) botUser.type : null;
+        if (botType != null && botType.canBeAddedToAttachmentMenu && !tdlib.isAttachmentMenuBotAdded(botUserId)) {
+          tdlib.send(new TdApi.GetAttachmentMenuBot(botUserId), (menuBot, menuError) -> post(() -> {
+            if (menuBot != null && !menuBot.isAdded) {
+              confirmAddAttachmentMenuBot(context, menuBot, botUser, () -> open.runWithBool(false));
+            } else if (foundWebApp.skipConfirmation) {
+              open.runWithBool(foundWebApp.requestWriteAccess);
+            } else {
+              confirmOpenFoundWebApp(context, foundWebApp, botUser, open);
+            }
+          }));
+        } else if (foundWebApp.skipConfirmation) {
+          open.runWithBool(foundWebApp.requestWriteAccess);
+        } else {
+          confirmOpenFoundWebApp(context, foundWebApp, botUser, open);
+        }
+      }));
+    });
+  }
+
+  private void confirmOpenFoundWebApp (TdlibDelegate context, TdApi.FoundWebApp foundWebApp, @Nullable TdApi.User botUser, RunnableBool open) {
+    AlertDialog.Builder b = new AlertDialog.Builder(context.context(), Theme.dialogTheme());
+    b.setTitle(Lang.getString(R.string.WebAppOpenApp));
+    LinearLayout container = new LinearLayout(context.context());
+    container.setOrientation(LinearLayout.VERTICAL);
+    TextView messageView = new TextView(context.context());
+    CharSequence message = foundWebApp.webApp != null && !StringUtils.isEmpty(foundWebApp.webApp.title) ?
+      Lang.getString(R.string.WebAppOpenSuggested, TD.getUserName(botUser), foundWebApp.webApp.title) :
+      Lang.getString(R.string.WebAppOpenAppInfo, Lang.getStringSecure(R.string.url_miniAppsTerms));
+    messageView.setText(Strings.buildMarkdown(context, message, null));
+    messageView.setMovementMethod(LinkMovementMethod.getInstance());
+    int hPadding = Screen.dp(24f);
+    messageView.setPadding(hPadding, Screen.dp(12f), hPadding, 0);
+    container.addView(messageView);
+    CheckBox allowWriteCheck = null;
+    if (foundWebApp.requestWriteAccess && botUser != null) {
+      allowWriteCheck = new CheckBox(context.context());
+      allowWriteCheck.setText(Lang.getString(R.string.WebAppBotAddAllowWrite, TD.getUserName(botUser)));
+      allowWriteCheck.setPadding(hPadding, Screen.dp(4f), hPadding, 0);
+      container.addView(allowWriteCheck);
+    }
+    b.setView(container);
+    CheckBox finalAllowWriteCheck = allowWriteCheck;
+    b.setPositiveButton(Lang.getString(R.string.WebAppOpenApp), (dialog, which) ->
+      open.runWithBool(finalAllowWriteCheck != null && finalAllowWriteCheck.isChecked()));
+    b.setNegativeButton(Lang.getString(R.string.Cancel), (dialog, which) -> dialog.dismiss());
+    context.context().showAlert(b);
+  }
+
+  // Launched from a t.me/<bot>?startapp deep link (InternalLinkTypeMainWebApp)
+  public void openMainWebApp (final TdlibDelegate context, final TdApi.InternalLinkTypeMainWebApp link, final @Nullable UrlOpenParameters openParameters) {
+    withWebAppBot(context, link.botUsername, openParameters, chat ->
+      openMainWebApp(context, chat.id, tdlib.chatUserId(chat.id), link.startParameter, link.mode, null)
+    );
+  }
+
+  // Launched from the "Open App" button of a bot profile
+  public void openMainWebApp (final TdlibDelegate context, final long chatId, final long botUserId) {
+    openMainWebApp(context, chatId, botUserId, "", null, null);
+  }
+
+  // Launched by the age verification flow; the callback receives the verification result
+  public void openAgeVerificationWebApp (final TdlibDelegate context, final TdApi.AgeVerificationParameters parameters, final RunnableBool callback) {
+    withWebAppBot(context, parameters.verificationBotUsername, null, chat ->
+      openMainWebApp(context, chat.id, tdlib.chatUserId(chat.id), "", null, callback)
+    );
+  }
+
+  // Asks the user to confirm their age through the verification bot; enables sensitive content on success
+  public void verifyAge (final ViewController<?> context, final RunnableBool callback) {
+    final TdApi.AgeVerificationParameters parameters = tdlib.ageVerificationParameters();
+    if (parameters == null) {
+      callback.runWithBool(true);
+      return;
+    }
+    context.showOptions(
+      Lang.getMarkdownString(context, R.string.AgeVerificationText, parameters.minAge),
+      new int[] {R.id.btn_verifyAge, R.id.btn_cancel},
+      new String[] {Lang.getString(R.string.AgeVerificationButton), Lang.getString(R.string.Cancel)},
+      null,
+      new int[] {R.drawable.baseline_check_circle_24, R.drawable.baseline_cancel_24},
+      (itemView, id) -> {
+        if (id == R.id.btn_verifyAge) {
+          openAgeVerificationWebApp(context, parameters, passed -> {
+            if (passed) {
+              tdlib.setIgnoreSensitiveContentRestrictions(true);
+            }
+            UI.showToast(passed ? R.string.AgeVerificationPassed : R.string.AgeVerificationFailed, Toast.LENGTH_SHORT);
+            callback.runWithBool(passed);
+          });
+        }
+        return true;
+      }
+    );
+  }
+
+  private void openMainWebApp (final TdlibDelegate context, final long chatId, final long botUserId, final String startParameter, final @Nullable TdApi.WebAppOpenMode mode, final @Nullable RunnableBool ageVerificationCallback) {
+    showWebAppSheet(context, botUserId, chatId, null, ageVerificationCallback, mode, c ->
+      tdlib.send(new TdApi.GetMainWebApp(chatId, botUserId, startParameter, newWebAppOpenParameters(mode)), (mainWebApp, error) -> post(() -> {
+        if (error != null) {
+          c.onWebAppError(error);
+        } else {
+          if (isFullscreenMode(mode)) {
+            c.openFullscreen();
+          }
+          c.onWebAppReceived(new TdApi.WebAppInfo(0, mainWebApp.url));
+        }
+      }))
+    );
+  }
+
+  private void withWebAppBot (final TdlibDelegate context, final String botUsername, final @Nullable UrlOpenParameters openParameters, final RunnableData<TdApi.Chat> callback) {
+    tdlib.client().send(new TdApi.SearchPublicChat(botUsername), object -> post(() -> {
+      if (object.getConstructor() != TdApi.Chat.CONSTRUCTOR) {
+        showLinkTooltip(tdlib, R.drawable.baseline_warning_24, Lang.getStringBold(R.string.BotNotFound, botUsername), openParameters);
+        return;
+      }
+      TdApi.Chat chat = tdlib.objectToChat(object);
+      TdApi.User user = tdlib.chatUser(chat);
+      if (user == null || user.type.getConstructor() != TdApi.UserTypeBot.CONSTRUCTOR) {
+        showLinkTooltip(tdlib, R.drawable.baseline_warning_24, Lang.getStringBold(R.string.BotNotFound, botUsername), openParameters);
+        return;
+      }
+      callback.runWithData(chat);
+    }));
+  }
+
   public void openPublicMessage (final TdlibDelegate context, final @NonNull String username, final MessageId messageId, @Nullable UrlOpenParameters urlOpenParameters) {
     openChat(context, 0, new TdApi.SearchPublicChat(username), new ChatOpenParameters().keepStack().highlightMessage(messageId).ensureHighlightAvailable().urlOpenParameters(urlOpenParameters));
   }
@@ -4142,9 +4527,19 @@ public class TdlibUi extends Handler {
       case TdApi.InternalLinkTypeLiveStory.CONSTRUCTOR:
       case TdApi.InternalLinkTypeStoryAlbum.CONSTRUCTOR:
 
-      case TdApi.InternalLinkTypeAttachmentMenuBot.CONSTRUCTOR:
-      case TdApi.InternalLinkTypeWebApp.CONSTRUCTOR:
-      case TdApi.InternalLinkTypeMainWebApp.CONSTRUCTOR:
+      case TdApi.InternalLinkTypeWebApp.CONSTRUCTOR: {
+        openWebAppLink(context, (TdApi.InternalLinkTypeWebApp) linkType, openParameters);
+        break;
+      }
+      case TdApi.InternalLinkTypeMainWebApp.CONSTRUCTOR: {
+        openMainWebApp(context, (TdApi.InternalLinkTypeMainWebApp) linkType, openParameters);
+        break;
+      }
+
+      case TdApi.InternalLinkTypeAttachmentMenuBot.CONSTRUCTOR: {
+        openAttachmentMenuBotLink(context, (TdApi.InternalLinkTypeAttachmentMenuBot) linkType, openParameters);
+        break;
+      }
 
       case TdApi.InternalLinkTypeInvoice.CONSTRUCTOR:
 
