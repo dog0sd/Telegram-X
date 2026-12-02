@@ -36,6 +36,7 @@ import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.InlineResult;
 import org.thunderdog.challegram.data.InlineResultCommon;
+import org.thunderdog.challegram.data.MarkdownParser;
 import org.thunderdog.challegram.data.PageBlock;
 import org.thunderdog.challegram.data.PageBlockFile;
 import org.thunderdog.challegram.data.PageBlockMedia;
@@ -78,19 +79,54 @@ public class InstantViewController extends ViewController<InstantViewController.
   public static class Args {
     public final @Nullable TdApi.LinkPreview linkPreview;
     public final @Nullable TdApi.Message richMessage;
+    public final @Nullable String localTitle;
+    public final @Nullable TextController.Arguments sourceArguments;
     public TdApi.WebPageInstantView instantView;
     public String anchorLink;
 
     public Args (TdApi.LinkPreview linkPreview, TdApi.WebPageInstantView instantView, String anchorLink) {
       this.linkPreview = linkPreview;
       this.richMessage = null;
+      this.localTitle = null;
+      this.sourceArguments = null;
       this.instantView = instantView;
       this.anchorLink = anchorLink;
+    }
+
+    private Args (
+        String localTitle,
+        TdApi.WebPageInstantView instantView,
+        TextController.Arguments sourceArguments
+    ) {
+      this.linkPreview = null;
+      this.richMessage = null;
+      this.localTitle = localTitle;
+      this.sourceArguments = sourceArguments;
+      this.instantView = instantView;
+    }
+
+    public static Args forMarkdown (
+        String title,
+        String markdown,
+        TextController.Arguments sourceArguments
+    ) {
+      TdApi.PageBlock[] blocks = MarkdownParser.parse(markdown);
+      TdApi.WebPageInstantView instantView = new TdApi.WebPageInstantView(
+          blocks,
+          0,
+          Config.SUPPORTED_INSTANT_VIEW_VERSION,
+          false,
+          true,
+          null
+      );
+      return new Args(title, instantView, sourceArguments);
     }
 
     private Args (TdApi.Message richMessage, TdApi.WebPageInstantView instantView) {
       this.linkPreview = null;
       this.richMessage = richMessage;
+      this.localTitle = null;
+      this.sourceArguments = null;
       this.instantView = instantView;
     }
 
@@ -119,7 +155,14 @@ public class InstantViewController extends ViewController<InstantViewController.
 
   @Override
   public void fillMenuItems (int id, HeaderView header, LinearLayout menu) {
-    if (id == R.id.menu_iv) {
+    if (id != R.id.menu_iv) {
+      return;
+    }
+    Args args = getArgumentsStrict();
+    if (args.sourceArguments != null) {
+      menu.addView(header.genButton(R.id.menu_btn_view, R.drawable.baseline_code_24, getHeaderIconColorId(), this, Screen.dp(52f), ThemeDeprecated.headerSelector(), header), Lang.rtl() ? 0 : -1);
+    }
+    if (args.localTitle == null) {
       menu.addView(header.genButton(R.id.menu_btn_forward, R.drawable.baseline_share_arrow_24, getHeaderIconColorId(), this, Screen.dp(52f), ThemeDeprecated.headerSelector(), header), Lang.rtl() ? 0 : -1);
     }
   }
@@ -155,7 +198,11 @@ public class InstantViewController extends ViewController<InstantViewController.
 
   @Override
   public void onMenuItemPressed (int id, View view) {
-    if (id == R.id.menu_btn_forward) {
+    if (id == R.id.menu_btn_view) {
+      TextController c = new TextController(context, tdlib);
+      c.setArguments(getArgumentsStrict().sourceArguments);
+      navigateTo(c);
+    } else if (id == R.id.menu_btn_forward) {
       Args shareArgs = getArgumentsStrict();
       if (shareArgs.richMessage != null) {
         ShareController c = new ShareController(context, tdlib);
@@ -178,6 +225,9 @@ public class InstantViewController extends ViewController<InstantViewController.
   @Override
   public CharSequence getName () {
     Args args = getArgumentsStrict();
+    if (args.localTitle != null) {
+      return args.localTitle;
+    }
     return args.richMessage != null ? tdlib.chatTitle(args.richMessage.chatId) : args.linkPreview.siteName;
   }
 
@@ -185,7 +235,8 @@ public class InstantViewController extends ViewController<InstantViewController.
   public boolean onUrlClick (View view, String url, boolean promptUser, @NonNull TdlibUi.UrlOpenParameters openParameters) {
     String instantViewUrl = getUrl();
     boolean needFallback = false;
-    Uri fromUri = getArgumentsStrict().richMessage != null ? null : Strings.wrapHttps(instantViewUrl);
+    final boolean isRemote = getArgumentsStrict().linkPreview != null;
+    Uri fromUri = isRemote ? Strings.wrapHttps(instantViewUrl) : null;
     if (fromUri != null && tdlib.isKnownHost(fromUri.getHost(), false)) {
       List<String> segments = fromUri.getPathSegments();
       if (segments != null && segments.size() == 1 && segments.get(0).equals("iv")) {
@@ -199,7 +250,7 @@ public class InstantViewController extends ViewController<InstantViewController.
       }
     }
     TdlibUi.UrlOpenParameters parameters = new TdlibUi.UrlOpenParameters(openParameters);
-    if (getArgumentsStrict().richMessage == null) {
+    if (isRemote) {
       parameters.forceInstantView().referer(instantViewUrl).instantViewFallbackUrl(needFallback ? url : null);
     }
     tdlib.ui().openUrl(this, url, parameters);
@@ -564,7 +615,7 @@ public class InstantViewController extends ViewController<InstantViewController.
     if (!isReplace) {
       if (args.richMessage != null) {
         loadFullRichMessage(args.richMessage);
-      } else {
+      } else if (args.linkPreview != null) {
         loadFullInstantView(instantView);
       }
     }
