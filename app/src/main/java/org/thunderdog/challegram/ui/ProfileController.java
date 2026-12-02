@@ -429,7 +429,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
 
       if (mode == Mode.SECRET || mode == Mode.USER) {
         callButton = header.addButton(realMenu, R.id.menu_btn_call, R.drawable.baseline_phone_24, buttonColorId, this, Screen.dp(48f));
-        callButton.setAlpha(userFull != null && (userFull.canBeCalled || userFull.hasPrivateCalls) ? 1f : 0f);
+        callButton.setAlpha(canMakeCall() ? 1f : 0f);
       }
 
       if (mode == Mode.SECRET) {
@@ -2577,9 +2577,13 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     checkUserButtons();
   }
 
+  private boolean canMakeCall () {
+    return BuildConfig.CALLS_AVAILABLE && userFull != null && (userFull.canBeCalled || userFull.hasPrivateCalls);
+  }
+
   private void checkUserButtons () {
     if (headerView != null && !isEditing()) {
-      headerView.updateButtonAlpha(getMenuId(), R.id.menu_btn_call, BuildConfig.CALLS_AVAILABLE && (userFull.canBeCalled || userFull.hasPrivateCalls) ? 1f : 0f);
+      headerView.updateButtonAlpha(getMenuId(), R.id.menu_btn_call, canMakeCall() ? 1f : 0f);
     }
   }
 

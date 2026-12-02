@@ -24,6 +24,9 @@ tasks.withType(JavaCompile::class.java).configureEach {
     "org/webrtc/Dav1dDecoder.java",
     "org/webrtc/LibaomAv1Encoder.java"
   )
+  exclude { element ->
+    element.file.invariantSeparatorsPath.endsWith("third_party/webrtc/sdk/android/src/java/org/webrtc/NativeCapturerObserver.java")
+  }
   options.compilerArgs.addAll(listOf(
     "-Xlint:-rawtypes",
     "-Xlint:-cast",

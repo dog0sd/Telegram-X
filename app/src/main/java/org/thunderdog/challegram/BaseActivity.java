@@ -2735,10 +2735,14 @@ public abstract class BaseActivity extends FragmentActivity implements View.OnTo
   }
 
   public void requestMicPermissionForCall (@Nullable ActivityPermissionResult after) {
+    requestCallPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, after);
+  }
+
+  public void requestCallPermissions (String[] permissions, @Nullable ActivityPermissionResult after) {
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
       this.requestMicPermissionCallback = after;
       this.isRequestingMicForCall = true;
-      requestPermissions(new String[] {Manifest.permission.RECORD_AUDIO}, REQUEST_USE_MIC_CALL);
+      requestPermissions(permissions, REQUEST_USE_MIC_CALL);
     }
   }
 

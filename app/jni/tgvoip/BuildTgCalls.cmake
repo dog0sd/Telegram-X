@@ -16,7 +16,7 @@ add_library(tgcalls STATIC
   "${TGCALLS_DIR}/tgcalls/desktop_capturer/DesktopCaptureSource.cpp"
 
   "${TGCALLS_DIR}/tgcalls/platform/android/AndroidContext.cpp"
-  "${TGCALLS_DIR}/tgcalls/platform/android/AndroidInterface.cpp"
+  "${PROJECT_SOURCE_DIR}/platform/AndroidInterface.cpp"
   "${TGCALLS_DIR}/tgcalls/platform/android/VideoCameraCapturer.cpp"
   "${TGCALLS_DIR}/tgcalls/platform/android/VideoCapturerInterfaceImpl.cpp"
 

@@ -14,6 +14,7 @@
  */
 package org.thunderdog.challegram;
 
+import android.Manifest;
 import android.animation.ValueAnimator;
 import android.app.Notification;
 import android.app.NotificationManager;
@@ -497,6 +498,10 @@ public class U {
   }
 
   public static void startForeground (Service service, int notificationId, Notification notification, boolean callAnswered) {
+    startForeground(service, notificationId, notification, callAnswered, false, false);
+  }
+
+  public static int startForeground (Service service, int notificationId, Notification notification, boolean callAnswered, boolean useCamera, boolean useScreenCapture) {
     if (notification == null)
       throw new IllegalArgumentException();
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
@@ -517,19 +522,36 @@ public class U {
             knownType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
           }
           knownType |= android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PLAYBACK;
-          int microphone = android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-          try {
-            service.startForeground(notificationId, notification, knownType);
-          } catch (SecurityException e) {
-            if ((knownType & microphone) == 0) {
-              throw e;
+          final int cameraType = useCamera && Build.VERSION.SDK_INT >= Build.VERSION_CODES.R && service.checkSelfPermission(Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED ?
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA : 0;
+          final int projectionType = useScreenCapture ?
+            android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION : 0;
+          // Android 14+ refuses the microphone to an app that isn't visible, e.g. a call answered from a watch
+          final int lastResort = knownType & ~android.content.pm.ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+          final int[] attempts = {
+            knownType | cameraType | projectionType,
+            knownType | projectionType,
+            knownType | cameraType,
+            knownType,
+            lastResort
+          };
+          int lastAttempt = -1;
+          for (int attempt : attempts) {
+            if (attempt == lastAttempt) {
+              continue;
             }
-            // Android 14+ refuses the microphone to an app that isn't visible, e.g. a call
-            // answered from a watch
-            Log.e("Unable to use the microphone in a foreground service", e);
-            service.startForeground(notificationId, notification, knownType & ~microphone);
+            lastAttempt = attempt;
+            try {
+              service.startForeground(notificationId, notification, attempt);
+              return attempt;
+            } catch (SecurityException e) {
+              Log.e(Log.TAG_VOIP, "Unable to start foreground service with type %d", e, attempt);
+              if (attempt == lastResort) {
+                throw e;
+              }
+            }
           }
-          return;
+          return lastAttempt;
         }
         case TdlibNotificationManager.ID_FOREGROUND_MUSIC:
         case TdlibNotificationManager.ID_FOREGROUND_LOCATION:
@@ -541,6 +563,7 @@ public class U {
       }
     }
     service.startForeground(notificationId, notification);
+    return 0;
   }
 
   public static void stopForeground (Service service, boolean removeNotification, int... notificationIds) {
@@ -1410,7 +1433,6 @@ public class U {
       return false;
     }
   }
-
   private static Method hiddenDurationScale;
   private static boolean noHiddenDurationScale;
 

@@ -53,6 +53,7 @@ import org.thunderdog.challegram.ui.CallController;
 import org.thunderdog.challegram.unsorted.AppContext;
 import org.thunderdog.challegram.unsorted.Passcode;
 import org.thunderdog.challegram.unsorted.Settings;
+import org.thunderdog.challegram.voip.CallVideo;
 import org.thunderdog.challegram.voip.VoIP;
 import org.thunderdog.challegram.voip.VoIPServerConfig;
 import org.thunderdog.challegram.voip.gui.CallSettings;
@@ -75,6 +76,7 @@ public class CallManager implements GlobalCallListener, UI.StateListener {
   // Impl
 
   private final ReferenceList<CurrentCallListener> listeners = new ReferenceList<>();
+  private final CallVideo video = new CallVideo();
 
   CallManager (TdlibManager context) {
     context.global().addCallListener(this);
@@ -313,7 +315,12 @@ public class CallManager implements GlobalCallListener, UI.StateListener {
 
   private Tdlib currentCallTdlib;
   private @Nullable TdApi.Call currentCall;
+  private int pendingCreateCallCount;
   private boolean currentCallAcknowledged;
+
+  public CallVideo video () {
+    return video;
+  }
 
   public void addCurrentCallListener (CurrentCallListener listener) {
     listeners.add(listener);
@@ -463,12 +470,16 @@ public class CallManager implements GlobalCallListener, UI.StateListener {
     }
     if (TD.isFinished(call)) {
       // The end of another call leaves the current one, unless it's gone from its account's cache
-      boolean isOtherCall = currentCall != null &&
+      final boolean isOtherCall = currentCall != null &&
         (currentCallTdlib.id() != tdlib.id() || currentCall.id != call.id);
       if (isOtherCall && currentCallTdlib.cache().getCall(currentCall.id) != null) {
         return;
       }
+      final boolean isCurrentCall = currentCall != null && !isOtherCall;
       setCurrentCall(null, null);
+      if (isCurrentCall || pendingCreateCallCount == 0) {
+        video.reset();
+      }
 
       Runnable act;
       while ((act = awaitingCurrentCallCompletion.poll()) != null) {
@@ -525,12 +536,15 @@ debugCall id:long debug:string = Ok;
   @Retention(RetentionPolicy.SOURCE)
   @IntDef({
     AlertType.MICROPHONE_HARDWARE_MISSING,
-    AlertType.MICROPHONE_PERMISSION_MISSING
+    AlertType.MICROPHONE_PERMISSION_MISSING,
+    AlertType.ANDROID_VERSION_UNSUPPORTED,
+    AlertType.CAMERA_PERMISSION_MISSING
   })
   private @interface AlertType {
     int MICROPHONE_HARDWARE_MISSING = 1,
         MICROPHONE_PERMISSION_MISSING = 2,
-        ANDROID_VERSION_UNSUPPORTED = 3;
+        ANDROID_VERSION_UNSUPPORTED = 3,
+        CAMERA_PERMISSION_MISSING = 4;
   }
 
   private void showAlert (@AlertType int alertType) {
@@ -549,6 +563,10 @@ debugCall id:long debug:string = Ok;
       case AlertType.MICROPHONE_PERMISSION_MISSING -> {
         b.setTitle(Lang.getString(R.string.MicrophonePermission));
         b.setMessage(Lang.getString(R.string.MicrophonePermissionDesc));
+      }
+      case AlertType.CAMERA_PERMISSION_MISSING -> {
+        b.setTitle(Lang.getString(R.string.VoipCameraPermission));
+        b.setMessage(Lang.getString(R.string.VoipCameraPermissionDesc));
       }
       default ->
         throw new UnsupportedOperationException(Integer.toString(alertType));
@@ -572,43 +590,98 @@ debugCall id:long debug:string = Ok;
     discardCall(tdlib, callId, isVideo);
   }
 
-  public boolean checkRecordPermissions (final Context context, final Tdlib tdlib,
-    final @Nullable TdApi.Call call) {
-    return checkRecordPermissions(context, tdlib, call, null);
+  private static boolean hasPermission (String permission) {
+    return Build.VERSION.SDK_INT < Build.VERSION_CODES.M || AppContext.get().checkSelfPermission(permission) == PackageManager.PERMISSION_GRANTED;
   }
 
-  private boolean checkRecordPermissions (final Context context, final Tdlib tdlib,
-    final @Nullable TdApi.Call call, final @Nullable Runnable onOutgoingCallGranted) {
-    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-      if (AppContext.get().checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-        BaseActivity activity = UI.getUiContext();
-        if (activity != null) {
-          activity.requestMicPermissionForCall((code, permissions, grantResults, grantCount) -> {
-            if (grantCount == permissions.length) {
-              if (call != null) {
-                TdApi.Call updatedCall = tdlib.cache().getCall(call.id);
-                if (updatedCall != null &&
-                  updatedCall.state.getConstructor() == TdApi.CallStatePending.CONSTRUCTOR) {
-                  acceptCall(context, tdlib, call.id);
-                }
-              } else if (onOutgoingCallGranted != null) {
-                onOutgoingCallGranted.run();
-              }
-            } else {
-              showAlert(AlertType.MICROPHONE_PERMISSION_MISSING);
-            }
-          });
-        } else {
-          // context.startActivity(new Intent(context, VoIPPermissionActivity.class));
-        }
-        return false;
+  private void enableCameraOrMarkDenied () {
+    if (hasCameraPermission()) {
+      video.setCameraEnabled(true);
+    } else {
+      video.markCameraDenied();
+    }
+  }
+
+  public static boolean hasCameraPermission () {
+    return hasPermission(Manifest.permission.CAMERA);
+  }
+
+  private static boolean isPermissionGranted (String permission, String[] permissions, int[] grantResults) {
+    for (int i = 0; i < permissions.length; i++) {
+      if (permission.equals(permissions[i])) {
+        return grantResults[i] == PackageManager.PERMISSION_GRANTED;
       }
     }
-    return true;
+    return hasPermission(permission);
+  }
+
+  public boolean checkRecordPermissions (final Context context, final Tdlib tdlib, final @Nullable TdApi.Call call) {
+    return checkRecordPermissions(context, tdlib, call, call != null ? call.userId : 0, null);
+  }
+
+  public boolean checkRecordPermissions (final Context context, final Tdlib tdlib, final @Nullable TdApi.Call call, final long userId, final @Nullable ViewController<?> makeCallContext) {
+    final boolean isVideo = call != null && call.isVideo;
+    return checkCallPermissions(isVideo, () -> {
+      if (makeCallContext != null && call == null) {
+        makeCall(makeCallContext, userId, null, false, false);
+      } else if (call != null) {
+        acceptCall(context, tdlib, call.id, false);
+      }
+    });
+  }
+
+  private boolean checkCallPermissions (final boolean requestCameraPermission, final Runnable onGranted) {
+    final boolean needMicrophone = !hasPermission(Manifest.permission.RECORD_AUDIO);
+    final boolean needCamera = requestCameraPermission && !hasCameraPermission();
+    if (!needMicrophone && !needCamera) {
+      return true;
+    }
+    BaseActivity activity = UI.getUiContext();
+    if (activity == null) {
+      return false;
+    }
+    final String[] permissions;
+    if (needMicrophone && needCamera) {
+      permissions = new String[] {Manifest.permission.RECORD_AUDIO, Manifest.permission.CAMERA};
+    } else if (needMicrophone) {
+      permissions = new String[] {Manifest.permission.RECORD_AUDIO};
+    } else {
+      permissions = new String[] {Manifest.permission.CAMERA};
+    }
+    activity.requestCallPermissions(permissions, (code, requestedPermissions, grantResults, grantCount) -> {
+      if (isPermissionGranted(Manifest.permission.RECORD_AUDIO, requestedPermissions, grantResults)) {
+        onGranted.run();
+      } else {
+        showAlert(AlertType.MICROPHONE_PERMISSION_MISSING);
+      }
+    });
+    return false;
+  }
+
+  public void requestCameraPermission (final Runnable onGranted) {
+    if (hasCameraPermission()) {
+      onGranted.run();
+      return;
+    }
+    BaseActivity activity = UI.getUiContext();
+    if (activity == null) {
+      return;
+    }
+    activity.requestCustomPermissions(new String[] {Manifest.permission.CAMERA}, (code, permissions, grantResults, grantCount) -> {
+      if (isPermissionGranted(Manifest.permission.CAMERA, permissions, grantResults)) {
+        onGranted.run();
+      } else {
+        showAlert(AlertType.CAMERA_PERMISSION_MISSING);
+      }
+    });
   }
 
   public void makeCallDelayed (final ViewController<?> context, final long userId, @Nullable final TdApi.UserFullInfo userFull, final boolean needPrompt) {
-    UI.post(() -> makeCall(context, userId, userFull, needPrompt), 180l);
+    makeCallDelayed(context, userId, userFull, needPrompt, false);
+  }
+
+  public void makeCallDelayed (final ViewController<?> context, final long userId, @Nullable final TdApi.UserFullInfo userFull, final boolean needPrompt, final boolean isVideo) {
+    UI.post(() -> makeCall(context, userId, userFull, needPrompt, isVideo), 180l);
   }
 
   public boolean hasActiveCall () {
@@ -634,13 +707,25 @@ debugCall id:long debug:string = Ok;
     makeCall(context, userId, userFull, Settings.instance().needOutboundCallsPrompt());
   }
 
+  public void makeVideoCall (final ViewController<?> context, final long userId, @Nullable TdApi.UserFullInfo userFull) {
+    makeCall(context, userId, userFull, Settings.instance().needOutboundCallsPrompt(), true);
+  }
+
   public void makeCall (final ViewController<?> context, final long userId, @Nullable TdApi.UserFullInfo userFull, final boolean needPrompt) {
+    makeCall(context, userId, userFull, needPrompt, false);
+  }
+
+  public void makeCall (final ViewController<?> context, final long userId, @Nullable TdApi.UserFullInfo userFull, final boolean needPrompt, final boolean isVideo) {
+    makeCall(context, userId, userFull, needPrompt, isVideo, true);
+  }
+
+  private void makeCall (final ViewController<?> context, final long userId, @Nullable TdApi.UserFullInfo userFull, final boolean needPrompt, final boolean isVideo, final boolean requestCameraPermission) {
     if (userId == 0) {
       return;
     }
     if (Looper.myLooper() != Looper.getMainLooper()) {
       final TdApi.UserFullInfo userFullFinal = userFull;
-      UI.post(() -> makeCall(context, userId, userFullFinal, needPrompt));
+      UI.post(() -> makeCall(context, userId, userFullFinal, needPrompt, isVideo, requestCameraPermission));
       return;
     }
     if (userFull == null) {
@@ -678,7 +763,7 @@ debugCall id:long debug:string = Ok;
           hangUp(pendingCallTdlib, pendingCall.id, () -> {
             if (!signal[0]) {
               signal[0] = true;
-              makeCall(context, userId, userFullFinal, false);
+              makeCall(context, userId, userFullFinal, false, isVideo, requestCameraPermission);
             }
           });
           UI.post(() -> {
@@ -722,39 +807,59 @@ debugCall id:long debug:string = Ok;
         if (error != null) {
           UI.showError(error);
         } else {
-          makeCall(context, userId, remoteUserFull, needPrompt);
+          makeCall(context, userId, remoteUserFull, needPrompt, isVideo, requestCameraPermission);
         }
       });
+      return;
+    }
+    if (isVideo && !userFull.supportsVideoCalls) {
+      AlertDialog.Builder b = new AlertDialog.Builder(context.context(), Theme.dialogTheme());
+      b.setTitle(Lang.getString(R.string.AppName));
+      b.setMessage(Lang.getStringBold(R.string.VoipVideoUnavailable, context.tdlib().cache().userName(userId)));
+      b.setPositiveButton(Lang.getOK(), (dialog, which) -> dialog.dismiss());
+      BaseActivity.modifyAlert(context.context(), b.show(), null);
       return;
     }
     if (needPrompt) {
       final TdApi.UserFullInfo userFullFinal = userFull;
-      context.showOptions(Lang.getStringBold(R.string.CallX, context.tdlib().cache().userName(userId)), new int[]{R.id.btn_phone_call, R.id.btn_cancel}, new String[]{Lang.getString(R.string.Call), Lang.getString(R.string.Cancel)}, null, new int[]{R.drawable.baseline_call_24, R.drawable.baseline_cancel_24}, (itemView, id) -> {
-        if (id == R.id.btn_phone_call) {
-          makeCallDelayed(context, userId, userFullFinal, false);
+      final int callButtonId = isVideo ? R.id.btn_videoCall : R.id.btn_phone_call;
+      context.showOptions(Lang.getStringBold(isVideo ? R.string.VideoCallX : R.string.CallX, context.tdlib().cache().userName(userId)), new int[]{callButtonId, R.id.btn_cancel}, new String[]{Lang.getString(isVideo ? R.string.VideoCall : R.string.Call), Lang.getString(R.string.Cancel)}, null, new int[]{isVideo ? R.drawable.baseline_videocam_24 : R.drawable.baseline_call_24, R.drawable.baseline_cancel_24}, (itemView, id) -> {
+        if (id == callButtonId) {
+          makeCallDelayed(context, userId, userFullFinal, false, isVideo);
         }
         return true;
       });
-      // UI.getCurrentStackItem(context);
       return;
     }
     final TdApi.UserFullInfo grantedUserFull = userFull;
-    Runnable onGranted = () -> {
+    if (!checkCallPermissions(isVideo && requestCameraPermission, () -> {
       if (!Passcode.instance().isLocked()) {
-        makeCall(context, userId, grantedUserFull, false);
+        makeCall(context, userId, grantedUserFull, false, isVideo, false);
       }
-    };
-    if (!checkRecordPermissions(context.context(), context.tdlib(), null, onGranted)) {
+    })) {
       return;
     }
     context.context().closeAllMedia(false);
-    context.tdlib().send(new TdApi.CreateCall(userId, VoIP.getProtocol(), false), (callId, error) -> {
+    video.reset();
+    if (isVideo) {
+      enableCameraOrMarkDenied();
+    }
+    final Tdlib tdlib = context.tdlib();
+    pendingCreateCallCount++;
+    tdlib.send(new TdApi.CreateCall(userId, VoIP.getProtocol(), isVideo), (callId, error) -> {
       if (error != null) {
         Log.e(Log.TAG_VOIP, "Failed to create call: %s", TD.toErrorString(error));
         UI.showError(error);
       } else {
-        Log.v(Log.TAG_VOIP, "#%d: call created, user_id:%d", callId.id, userId);
+        Log.v(Log.TAG_VOIP, "#%d: call created, user_id:%d, is_video:%b", callId.id, userId, isVideo);
       }
+      UI.post(() -> {
+        pendingCreateCallCount--;
+        final TdApi.Call createdCall = callId != null ? tdlib.cache().getCall(callId.id) : null;
+        if (getCurrentCall() == null && (error != null || (createdCall != null && TD.isFinished(createdCall)))) {
+          video.reset();
+        }
+      });
     });
   }
 
@@ -788,14 +893,35 @@ debugCall id:long debug:string = Ok;
   }
 
   public void acceptCall (Context context, Tdlib tdlib, final int callId) {
-    if (checkConnection(context, tdlib)) {
-      if (!checkRecordPermissions(context, tdlib, tdlib.cache().getCall(callId))) {
-        return;
-      }
-      Log.v(Log.TAG_VOIP, "#%d: AcceptCall requested", callId);
-      startServiceIfMissing(true);
-      tdlib.client().send(new TdApi.AcceptCall(callId, VoIP.getProtocol()), object -> Log.v(Log.TAG_VOIP, "#%d: AcceptCall completed: %s", callId, object));
+    acceptCall(context, tdlib, callId, true);
+  }
+
+  private static boolean isPendingCall (@Nullable TdApi.Call call) {
+    return call != null && call.state.getConstructor() == TdApi.CallStatePending.CONSTRUCTOR;
+  }
+
+  private void acceptCall (final Context context, final Tdlib tdlib, final int callId, final boolean requestCameraPermission) {
+    if (!checkConnection(context, tdlib)) {
+      return;
     }
+    final TdApi.Call call = tdlib.cache().getCall(callId);
+    if (!isPendingCall(call)) {
+      Log.w(Log.TAG_VOIP, "#%d: AcceptCall ignored, call is not pending", callId);
+      return;
+    }
+    if (!checkCallPermissions(call.isVideo && requestCameraPermission, () -> acceptCall(context, tdlib, callId, false))) {
+      return;
+    }
+    Log.v(Log.TAG_VOIP, "#%d: AcceptCall requested", callId);
+    startServiceIfMissing(true);
+    if (call.isVideo) {
+      UI.post(() -> {
+        if (!TD.isFinished(tdlib.cache().getCall(callId))) {
+          enableCameraOrMarkDenied();
+        }
+      });
+    }
+    tdlib.client().send(new TdApi.AcceptCall(callId, VoIP.getProtocol()), object -> Log.v(Log.TAG_VOIP, "#%d: AcceptCall completed: %s", callId, object));
   }
 
   public void hangUpCurrentCall () {
@@ -832,7 +958,8 @@ debugCall id:long debug:string = Ok;
     }
     int duration = getCallDuration(tdlib, callId);
     Log.v(Log.TAG_VOIP, "#%d: DiscardCall, isDisconnect: %b, connectionId: %d, duration: %d", callId, isDisconnect, connectionId, duration);
-    tdlib.client().send(new TdApi.DiscardCall(callId, isDisconnect, null, Math.max(0, duration), false, connectionId), object -> {
+    final boolean isVideo = call.isVideo || video.hadVideo();
+    tdlib.client().send(new TdApi.DiscardCall(callId, isDisconnect, null, Math.max(0, duration), isVideo, connectionId), object -> {
       Log.v(Log.TAG_VOIP, "#%d: DiscardCall completed: %s", callId, object);
     });
   }

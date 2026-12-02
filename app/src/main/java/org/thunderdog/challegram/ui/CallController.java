@@ -14,12 +14,17 @@
  */
 package org.thunderdog.challegram.ui;
 
+import android.app.Activity;
+import android.content.ActivityNotFoundException;
 import android.content.Context;
 import android.content.pm.ActivityInfo;
 import android.graphics.Canvas;
+import android.graphics.PorterDuff;
+import android.graphics.PorterDuffColorFilter;
 import android.graphics.RectF;
 import android.graphics.Typeface;
 import android.graphics.drawable.Drawable;
+import android.media.projection.MediaProjectionManager;
 import android.os.SystemClock;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -35,7 +40,9 @@ import android.widget.ImageView;
 import android.widget.LinearLayout;
 
 import androidx.annotation.DrawableRes;
+import androidx.annotation.IntDef;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
 
 import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.BaseActivity;
@@ -57,6 +64,7 @@ import org.thunderdog.challegram.theme.Theme;
 import org.thunderdog.challegram.tool.DrawAlgorithms;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Fonts;
+import org.thunderdog.challegram.tool.Intents;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.Screen;
 import org.thunderdog.challegram.tool.UI;
@@ -66,12 +74,18 @@ import org.thunderdog.challegram.util.EmojiStatusHelper;
 import org.thunderdog.challegram.util.RateLimiter;
 import org.thunderdog.challegram.util.text.TextColorSetOverride;
 import org.thunderdog.challegram.util.text.TextColorSets;
+import org.thunderdog.challegram.voip.CallVideo;
+import org.thunderdog.challegram.voip.CallVideoRenderer;
 import org.thunderdog.challegram.voip.gui.CallSettings;
 import org.thunderdog.challegram.widget.AvatarView;
 import org.thunderdog.challegram.widget.EmojiTextView;
+import org.thunderdog.challegram.widget.FloatingVideoLayout;
 import org.thunderdog.challegram.widget.TextView;
 import org.thunderdog.challegram.widget.voip.CallControlsLayout;
 
+import java.lang.annotation.Retention;
+import java.lang.annotation.RetentionPolicy;
+import java.util.Objects;
 import java.util.concurrent.TimeUnit;
 
 import me.vkryl.android.AnimatorUtils;
@@ -84,9 +98,10 @@ import me.vkryl.android.widget.FrameLayoutFix;
 import me.vkryl.core.ColorUtils;
 import me.vkryl.core.MathUtils;
 import me.vkryl.core.StringUtils;
+import tgx.flavor.CallVideoRenderers;
 import tgx.td.ChatId;
 
-public class CallController extends ViewController<CallController.Arguments> implements TdlibCache.UserDataChangeListener, TdlibCache.CallStateChangeListener, View.OnClickListener, FactorAnimator.Target, Runnable, CallControlsLayout.CallControlCallback, Screen.StatusBarHeightChangeListener {
+public class CallController extends ViewController<CallController.Arguments> implements TdlibCache.UserDataChangeListener, TdlibCache.CallStateChangeListener, View.OnClickListener, FactorAnimator.Target, Runnable, CallControlsLayout.CallControlCallback, Screen.StatusBarHeightChangeListener, CallVideo.Listener {
   private static final boolean DEBUG_FADE_BRANDING = true;
 
   private static class ButtonView extends View implements FactorAnimator.Target {
@@ -272,11 +287,19 @@ public class CallController extends ViewController<CallController.Arguments> imp
     }
   }
 
-  private TextView emojiViewSmall, emojiViewBig, emojiViewHint;
+  private TextView emojiViewSmall, emojiViewBig, emojiViewHint, videoStatusView;
   private CallControlsLayout callControlsLayout;
 
-  private FrameLayoutFix buttonWrap;
-  private ButtonView muteButtonView, speakerButtonView;
+  private LinearLayout buttonWrap;
+  private ButtonView muteButtonView, speakerButtonView, videoShareButtonView, switchCameraButtonView;
+
+  private CallVideo callVideo;
+  private @Nullable CallVideoRenderer primaryRenderer, secondaryRenderer;
+  private FrameLayoutFix primaryVideoWrap;
+  private FloatingVideoLayout secondaryVideoWrap;
+  private boolean isVideoRendererAvailable;
+  private boolean isVideoSwapped;
+  private @Nullable Boolean primaryShowsLocal, secondaryShowsLocal;
 
   private float lastHeaderFactor;
 
@@ -331,8 +354,15 @@ public class CallController extends ViewController<CallController.Arguments> imp
   protected void onBottomInsetChanged (int extraBottomInset, int extraBottomInsetWithoutIme, boolean isImeInset) {
     super.onBottomInsetChanged(extraBottomInset, extraBottomInsetWithoutIme, isImeInset);
     Views.setPaddingBottom(buttonWrap, extraBottomInset);
-    Views.setLayoutHeight(buttonWrap, Screen.dp(76f) + extraBottomInset);
+    Views.setLayoutHeight(buttonWrap, Screen.dp(BUTTON_BAR_HEIGHT) + extraBottomInset);
     Views.setPaddingBottom(callControlsLayout, extraBottomInset);
+    updateSecondaryVideoBounds();
+  }
+
+  private void updateSecondaryVideoBounds () {
+    if (secondaryVideoWrap != null) {
+      secondaryVideoWrap.setBounds(Screen.dp(SECONDARY_VIDEO_MARGIN), Screen.getStatusBarHeight(), Screen.dp(BUTTON_BAR_HEIGHT) + extraBottomInset);
+    }
   }
 
   @Override
@@ -341,6 +371,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
     Views.setTopMargin(brandWrap, startMargin);
     Views.setTopMargin(nameView, startMargin + Screen.dp(34f));
     Views.setTopMargin(stateView, startMargin + Screen.dp(94f));
+    updateSecondaryVideoBounds();
   }
 
   @Override
@@ -402,6 +433,12 @@ public class CallController extends ViewController<CallController.Arguments> imp
     avatarView.setUser(tdlib, user, false);
     avatarView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
     contentView.addView(avatarView);
+
+    callVideo = tdlib.context().calls().video();
+    isVideoRendererAvailable = CallVideoRenderers.isCallVideoRendererSupported();
+    primaryVideoWrap = new FrameLayoutFix(context);
+    primaryVideoWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    contentView.addView(primaryVideoWrap);
 
     FrameLayoutFix.LayoutParams params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
 
@@ -609,30 +646,46 @@ public class CallController extends ViewController<CallController.Arguments> imp
     emojiViewHint.setLayoutParams(params);
     contentView.addView(emojiViewHint);
 
+    secondaryVideoWrap = new FloatingVideoLayout(context);
+    secondaryVideoWrap.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(SECONDARY_VIDEO_WIDTH), Screen.dp(SECONDARY_VIDEO_HEIGHT), Gravity.TOP | Gravity.LEFT));
+    updateSecondaryVideoBounds();
+    contentView.addView(secondaryVideoWrap);
+
+    videoStatusView = new TextView(context);
+    videoStatusView.setScrollDisabled(true);
+    videoStatusView.setVisibility(View.GONE);
+    videoStatusView.setGravity(Gravity.CENTER);
+    videoStatusView.setTextColor(CALL_FOREGROUND_COLOR);
+    videoStatusView.setTextSize(TypedValue.COMPLEX_UNIT_DIP, VIDEO_STATUS_TEXT_SIZE_DP);
+    videoStatusView.setTypeface(Fonts.getRobotoMedium());
+    Views.setSimpleShadow(videoStatusView);
+    videoStatusView.setCompoundDrawablePadding(Screen.dp(VIDEO_STATUS_ICON_PADDING));
+    params = FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
+    params.leftMargin = params.rightMargin = Screen.dp(VIDEO_STATUS_HORIZONTAL_MARGIN);
+    videoStatusView.setLayoutParams(params);
+    contentView.addView(videoStatusView);
+
     // Call settings buttons
 
-    muteButtonView = new ButtonView(context);
-    muteButtonView.setId(R.id.btn_mute);
-    muteButtonView.setOnClickListener(this);
-    muteButtonView.setIcon(R.drawable.baseline_mic_24);
+    muteButtonView = newCallButton(context, R.id.btn_mute, R.drawable.baseline_mic_24);
     muteButtonView.setNeedCross(true);
-    muteButtonView.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(72f), Screen.dp(72f), Gravity.LEFT | Gravity.BOTTOM));
 
-    ButtonView messageButtonView = new ButtonView(context);
-    messageButtonView.setId(R.id.btn_openChat);
-    messageButtonView.setOnClickListener(this);
-    messageButtonView.setIcon(R.drawable.baseline_chat_bubble_24);
-    messageButtonView.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(72f), Screen.dp(72f), Gravity.CENTER_HORIZONTAL | Gravity.BOTTOM));
+    videoShareButtonView = newCallButton(context, R.id.btn_shareVideo, R.drawable.baseline_videocam_24);
+    switchCameraButtonView = newCallButton(context, R.id.btn_switchCamera, R.drawable.baseline_camera_rear_24);
+    videoShareButtonView.setVisibility(isVideoRendererAvailable ? View.VISIBLE : View.GONE);
+    switchCameraButtonView.setVisibility(View.GONE);
 
-    speakerButtonView = new ButtonView(context);
-    speakerButtonView.setId(R.id.btn_speaker);
-    speakerButtonView.setOnClickListener(this);
-    speakerButtonView.setIcon(R.drawable.baseline_volume_up_24);
-    speakerButtonView.setLayoutParams(FrameLayoutFix.newParams(Screen.dp(72f), Screen.dp(72f), Gravity.RIGHT | Gravity.BOTTOM));
+    ButtonView messageButtonView = newCallButton(context, R.id.btn_openChat, R.drawable.baseline_chat_bubble_24);
 
-    buttonWrap = new FrameLayoutFix(context);
-    buttonWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(76f) + extraBottomInset, Gravity.BOTTOM));
+    speakerButtonView = newCallButton(context, R.id.btn_speaker, R.drawable.baseline_volume_up_24);
+
+    buttonWrap = new LinearLayout(context);
+    buttonWrap.setOrientation(LinearLayout.HORIZONTAL);
+    buttonWrap.setGravity(Gravity.BOTTOM);
+    buttonWrap.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, Screen.dp(BUTTON_BAR_HEIGHT) + extraBottomInset, Gravity.BOTTOM));
     buttonWrap.addView(muteButtonView);
+    buttonWrap.addView(videoShareButtonView);
+    buttonWrap.addView(switchCameraButtonView);
     buttonWrap.addView(messageButtonView);
     buttonWrap.addView(speakerButtonView);
     Views.setPaddingBottom(buttonWrap, extraBottomInset);
@@ -654,6 +707,8 @@ public class CallController extends ViewController<CallController.Arguments> imp
 
     tdlib.cache().subscribeToCallUpdates(call.id, this);
     tdlib.cache().addUserDataListener(call.userId, this);
+    callVideo.addListener(this);
+    updateVideo();
 
     this.callSettings = tdlib.cache().getCallSettings(call.id);
 
@@ -851,6 +906,13 @@ public class CallController extends ViewController<CallController.Arguments> imp
       } else {
         tdlib.ui().openPrivateChat(this, call.userId, null);
       }
+    } else if (viewId == R.id.btn_shareVideo) {
+      toggleVideoSharing();
+    } else if (viewId == R.id.btn_switchCamera) {
+      callVideo.switchCamera();
+    } else if (viewId == R.id.btn_switchVideo) {
+      isVideoSwapped = !isVideoSwapped;
+      updateVideo();
     } else if (viewId == R.id.btn_speaker) {
       if (!TD.isFinished(call)) {
         if (callSettings == null) {
@@ -1015,6 +1077,7 @@ public class CallController extends ViewController<CallController.Arguments> imp
   @Override
   protected void onFocusStateChanged () {
     updateFlashing();
+    showCameraDeniedHint();
   }
 
   private void updateControlsAlpha () {
@@ -1222,6 +1285,249 @@ public class CallController extends ViewController<CallController.Arguments> imp
     tdlib.cache().removeUserDataListener(call.userId, this);
     avatarView.performDestroy();
     TGCallService.checkIncomingNotification();
+    callVideo.removeListener(this);
+    destroyRenderers();
+  }
+
+  private boolean ensureRenderers () {
+    if (primaryRenderer != null && secondaryRenderer != null) {
+      return true;
+    }
+    if (!isVideoRendererAvailable) {
+      return false;
+    }
+    primaryRenderer = CallVideoRenderers.createCallVideoRenderer(context(), false);
+    secondaryRenderer = primaryRenderer != null ? CallVideoRenderers.createCallVideoRenderer(context(), true) : null;
+    if (primaryRenderer == null || secondaryRenderer == null) {
+      destroyRenderers();
+      isVideoRendererAvailable = false;
+      return false;
+    }
+    View primaryView = primaryRenderer.getView();
+    primaryView.setVisibility(View.GONE);
+    primaryView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    primaryVideoWrap.addView(primaryView);
+
+    View secondaryView = secondaryRenderer.getView();
+    secondaryView.setVisibility(View.GONE);
+    secondaryView.setOnClickListener(this);
+    secondaryView.setId(R.id.btn_switchVideo);
+    secondaryView.setLayoutParams(FrameLayoutFix.newParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+    secondaryVideoWrap.addView(secondaryView);
+    return true;
+  }
+
+  private void destroyRenderers () {
+    if (primaryRenderer != null) {
+      callVideo.removeOutput(primaryRenderer.getSink());
+      primaryVideoWrap.removeView(primaryRenderer.getView());
+      primaryRenderer.performDestroy();
+      primaryRenderer = null;
+    }
+    if (secondaryRenderer != null) {
+      callVideo.removeOutput(secondaryRenderer.getSink());
+      secondaryVideoWrap.removeView(secondaryRenderer.getView());
+      secondaryRenderer.performDestroy();
+      secondaryRenderer = null;
+    }
+    primaryShowsLocal = secondaryShowsLocal = null;
+  }
+
+  private static final float SECONDARY_VIDEO_WIDTH = 108f;
+  private static final float SECONDARY_VIDEO_HEIGHT = 144f;
+  private static final float SECONDARY_VIDEO_MARGIN = 12f;
+  private static final float BUTTON_BAR_HEIGHT = 76f;
+  private static final float CALL_BUTTON_SIZE = 72f;
+  private static final float VIDEO_STATUS_HORIZONTAL_MARGIN = 48f;
+  private static final float VIDEO_STATUS_ICON_PADDING = 8f;
+  private static final int VIDEO_STATUS_TEXT_SIZE_DP = 15;
+  private static final int CALL_FOREGROUND_COLOR = 0xffffffff;
+
+  private ButtonView newCallButton (Context context, int id, @DrawableRes int icon) {
+    ButtonView buttonView = new ButtonView(context);
+    buttonView.setId(id);
+    buttonView.setOnClickListener(this);
+    buttonView.setIcon(icon);
+    buttonView.setLayoutParams(new LinearLayout.LayoutParams(0, Screen.dp(CALL_BUTTON_SIZE), 1f));
+    return buttonView;
+  }
+
+  @Override
+  public void onLocalVideoChanged (CallVideo video) {
+    if (!isDestroyed()) {
+      updateVideo();
+    }
+  }
+
+  @Override
+  public void onLocalVideoFailed (CallVideo video, boolean isScreenCapture) {
+    if (!isDestroyed()) {
+      showVideoError(videoShareButtonView, isScreenCapture ? R.string.VoipScreenShareFailed : R.string.VoipCameraFailed);
+    }
+  }
+
+  private void showVideoError (View anchor, @StringRes int message) {
+    showErrorTooltip(anchor, Lang.getString(message));
+  }
+
+  @Override
+  public void onRemoteVideoChanged (CallVideo video) {
+    if (!isDestroyed()) {
+      updateVideo();
+    }
+  }
+
+  private void updateVideo () {
+    final boolean isScreenSharing = callVideo.isScreenSharing();
+    final boolean hasLocal = callVideo.hasLocalVideo() && !isScreenSharing;
+    final boolean hasRemote = callVideo.isRemoteVideoVisible();
+    updateVideoStatus(isScreenSharing ? VideoStatus.SCREEN_SHARING : callVideo.isRemoteVideoPaused() ? VideoStatus.REMOTE_PAUSED : VideoStatus.NONE);
+    if (!hasLocal && !hasRemote) {
+      destroyRenderers();
+    } else if (ensureRenderers()) {
+      updateRenderers(hasLocal, hasRemote);
+    }
+    updateVideoButtons();
+    showCameraDeniedHint();
+  }
+
+  private void showCameraDeniedHint () {
+    if (isFocused() && callVideo.consumeCameraDenied()) {
+      showWarningTooltip(videoShareButtonView, Lang.getString(R.string.VoipCameraPermissionDesc));
+    }
+  }
+
+  private void updateRenderers (boolean hasLocal, boolean hasRemote) {
+    CallVideoRenderer localRenderer = null, remoteRenderer = null;
+    if (hasLocal && hasRemote) {
+      localRenderer = isVideoSwapped ? primaryRenderer : secondaryRenderer;
+      remoteRenderer = isVideoSwapped ? secondaryRenderer : primaryRenderer;
+    } else if (hasRemote) {
+      remoteRenderer = primaryRenderer;
+    } else if (hasLocal) {
+      localRenderer = primaryRenderer;
+    }
+
+    callVideo.setOutputs(
+      localRenderer != null ? localRenderer.getSink() : null,
+      remoteRenderer != null ? remoteRenderer.getSink() : null
+    );
+
+    primaryShowsLocal = updateRenderer(primaryRenderer, primaryShowsLocal, localRenderer, remoteRenderer);
+    secondaryShowsLocal = updateRenderer(secondaryRenderer, secondaryShowsLocal, localRenderer, remoteRenderer);
+  }
+
+  private void updateVideoButtons () {
+    final boolean isScreenSharing = callVideo.isScreenSharing();
+    videoShareButtonView.setVisibility(isVideoRendererAvailable || callVideo.isCameraEnabled() || isScreenSharing ? View.VISIBLE : View.GONE);
+    videoShareButtonView.setIcon(isScreenSharing ? R.drawable.baseline_screen_share_24 : R.drawable.baseline_videocam_24);
+    videoShareButtonView.setIsActive(callVideo.isCameraEnabled() || isScreenSharing, isFocused());
+    videoShareButtonView.invalidate();
+    switchCameraButtonView.setVisibility(callVideo.isCameraEnabled() && callVideo.canSwitchCamera() ? View.VISIBLE : View.GONE);
+    switchCameraButtonView.setIcon(callVideo.isFrontCamera() ? R.drawable.baseline_camera_rear_24 : R.drawable.baseline_camera_front_24);
+    switchCameraButtonView.invalidate();
+  }
+
+  @Retention(RetentionPolicy.SOURCE)
+  @IntDef({VideoStatus.NONE, VideoStatus.SCREEN_SHARING, VideoStatus.REMOTE_PAUSED})
+  private @interface VideoStatus {
+    int NONE = 0, SCREEN_SHARING = 1, REMOTE_PAUSED = 2;
+  }
+
+  private @VideoStatus int videoStatus = VideoStatus.NONE;
+
+  private void updateVideoStatus (@VideoStatus int status) {
+    if (this.videoStatus == status) {
+      return;
+    }
+    this.videoStatus = status;
+    switch (status) {
+      case VideoStatus.SCREEN_SHARING: {
+        Drawable icon = Drawables.get(R.drawable.baseline_screen_share_24).mutate();
+        icon.setColorFilter(new PorterDuffColorFilter(CALL_FOREGROUND_COLOR, PorterDuff.Mode.SRC_IN));
+        videoStatusView.setCompoundDrawablesWithIntrinsicBounds(null, icon, null, null);
+        videoStatusView.setText(Lang.getString(R.string.VoipScreenSharing));
+        break;
+      }
+      case VideoStatus.REMOTE_PAUSED: {
+        videoStatusView.setCompoundDrawablesWithIntrinsicBounds(null, null, null, null);
+        videoStatusView.setText(Lang.getString(R.string.VoipRemoteVideoPaused, tdlib.cache().userFirstName(call.userId)));
+        break;
+      }
+    }
+    videoStatusView.setVisibility(status != VideoStatus.NONE ? View.VISIBLE : View.GONE);
+  }
+
+  private void toggleVideoSharing () {
+    if (TD.isFinished(call)) {
+      return;
+    }
+    if (callVideo.isScreenSharing()) {
+      callVideo.stopScreenSharing();
+    } else if (callVideo.isCameraEnabled()) {
+      callVideo.setCameraEnabled(false);
+    } else if (canShareScreen()) {
+      showOptions(null,
+        new int[] {R.id.btn_camera, R.id.btn_screenShare, R.id.btn_cancel},
+        new String[] {Lang.getString(R.string.VoipShareCamera), Lang.getString(R.string.VoipShareScreen), Lang.getString(R.string.Cancel)},
+        new int[] {OptionColor.NORMAL, OptionColor.NORMAL, OptionColor.NORMAL},
+        new int[] {R.drawable.baseline_videocam_24, R.drawable.baseline_screen_share_24, R.drawable.baseline_cancel_24},
+        (itemView, id) -> {
+          if (id == R.id.btn_camera) {
+            enableCamera();
+          } else if (id == R.id.btn_screenShare) {
+            if (!TD.isFinished(call) && canShareScreen()) {
+              requestScreenSharing();
+            }
+          }
+          return true;
+        }
+      );
+    } else {
+      enableCamera();
+    }
+  }
+
+  private void enableCamera () {
+    tdlib.context().calls().requestCameraPermission(() -> {
+      if (!isDestroyed() && !TD.isFinished(call) && !callVideo.setCameraEnabled(true)) {
+        showVideoError(videoShareButtonView, R.string.VoipCameraFailed);
+      }
+    });
+  }
+
+  private boolean canShareScreen () {
+    return isVideoRendererAvailable && call.state.getConstructor() == TdApi.CallStateReady.CONSTRUCTOR;
+  }
+
+  private void requestScreenSharing () {
+    MediaProjectionManager manager = (MediaProjectionManager) context().getSystemService(Context.MEDIA_PROJECTION_SERVICE);
+    if (manager == null) {
+      showVideoError(videoShareButtonView, R.string.VoipScreenShareFailed);
+      return;
+    }
+    context().putActivityResultHandler(Intents.ACTIVITY_RESULT_SCREEN_CAPTURE, (requestCode, resultCode, data) -> {
+      if (resultCode == Activity.RESULT_OK && data != null && !isDestroyed() && !TD.isFinished(call) && !callVideo.startScreenSharing(data)) {
+        showVideoError(videoShareButtonView, R.string.VoipScreenShareFailed);
+      }
+    });
+    try {
+      context().startActivityForResult(manager.createScreenCaptureIntent(), Intents.ACTIVITY_RESULT_SCREEN_CAPTURE);
+    } catch (ActivityNotFoundException e) {
+      context().putActivityResultHandler(Intents.ACTIVITY_RESULT_SCREEN_CAPTURE, null);
+      Log.e(Log.TAG_VOIP, "Screen capture is unavailable", e);
+      showVideoError(videoShareButtonView, R.string.VoipScreenShareFailed);
+    }
+  }
+
+  private @Nullable Boolean updateRenderer (CallVideoRenderer renderer, @Nullable Boolean showedLocal, @Nullable CallVideoRenderer localRenderer, @Nullable CallVideoRenderer remoteRenderer) {
+    final Boolean showsLocal = renderer == localRenderer ? Boolean.TRUE : renderer == remoteRenderer ? Boolean.FALSE : null;
+    if (!Objects.equals(showsLocal, showedLocal)) {
+      renderer.clearImage();
+    }
+    renderer.setMirror(showsLocal == Boolean.TRUE && callVideo.isCameraEnabled() && callVideo.isFrontCameraActive());
+    renderer.getView().setVisibility(showsLocal != null ? View.VISIBLE : View.GONE);
+    return showsLocal;
   }
 
   @Override

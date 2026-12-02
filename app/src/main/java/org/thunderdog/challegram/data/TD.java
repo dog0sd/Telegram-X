@@ -1000,9 +1000,11 @@ public class TD {
       case TdApi.CallDiscardReasonHungUp.CONSTRUCTOR:
       case TdApi.CallDiscardReasonEmpty.CONSTRUCTOR:
       default:
-        if (isFull)
+        if (isFull) {
+          if (call.isVideo)
+            return isOut ? R.string.OutgoingVideoCall : R.string.IncomingVideoCall;
           return isOut ? R.string.OutgoingCall : R.string.IncomingCall;
-        else
+        } else
           return isOut ? R.string.Outgoing : R.string.Incoming;
     }
   }
@@ -2933,7 +2935,7 @@ public class TD {
       case TdApi.CallStatePending.CONSTRUCTOR:
         TdApi.CallStatePending state = (TdApi.CallStatePending) call.state;
         if (!call.isOutgoing) {
-          return Lang.getString(R.string.IncomingCall);
+          return Lang.getString(call.isVideo ? R.string.IncomingVideoCall : R.string.IncomingCall);
         } else if (!state.isCreated) {
           return Lang.getString(R.string.VoipConnecting);
         } else if (!state.isReceived) {

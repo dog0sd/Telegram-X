@@ -1907,6 +1907,19 @@
   <string name="SuggestInvitingUserCommon_other">%2$s is not on Telegram yet. Would you like to invite them via SMS? They may have up to %1$s contacts on Telegram.</string>
   <string name="OutgoingCall">Outgoing Call</string>
   <string name="IncomingCall">Incoming Call</string>
+  <string name="OutgoingVideoCall">Outgoing Video Call</string>
+  <string name="IncomingVideoCall">Incoming Video Call</string>
+  <string name="VideoCall">Video Call</string>
+  <string name="VideoCallX">Video call %1$s?</string>
+  <string name="VoipVideoUnavailable">%1$s\'s app does not support video calls.</string>
+  <string name="VoipCameraPermission">Camera Access</string>
+  <string name="VoipCameraFailed">Unable to start the camera.</string>
+  <string name="VoipScreenSharing">You are sharing your screen</string>
+  <string name="VoipScreenShareFailed">Unable to start screen sharing.</string>
+  <string name="VoipShareCamera">Camera</string>
+  <string name="VoipShareScreen">Screen Sharing</string>
+  <string name="VoipRemoteVideoPaused">%1$s paused the video</string>
+  <string name="VoipCameraPermissionDesc">Telegram X needs access to your camera so that you can make video calls.</string>
   <string name="CallOngoingIncoming">Ongoing Call</string>
   <string name="CallOngoingOutgoing">Outgoing Call</string>
   <string name="MissedCall">Missed Call</string>
@@ -1954,6 +1967,7 @@
   <string name="VoipDisconnect">Disconnected</string>
   <string name="VoipBranding">Telegram Call</string>
   <string name="CallBrandingIncoming">Incoming Telegram Call</string>
+  <string name="CallBrandingIncomingVideo">Incoming Telegram Video Call</string>
   <string name="OnMobileNetwork">On Mobile Network</string>
   <string name="OnRoaming">While Roaming</string>
   <string name="UseLessDataAlways">Always</string>

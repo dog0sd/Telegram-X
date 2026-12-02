@@ -28,3 +28,7 @@
 -keepclasseswithmembernames,includedescriptorclasses,allowaccessmodification class org.jni_zero.GEN_JNI {
   native <methods>;
 }
+
+-keep class org.telegram.messenger.voip.VideoCapturerDevice { *; }
+-keep interface org.telegram.messenger.voip.VideoCapturerDevice$Callback { *; }
+-keep class org.telegram.messenger.voip.CallEglBase { *; }

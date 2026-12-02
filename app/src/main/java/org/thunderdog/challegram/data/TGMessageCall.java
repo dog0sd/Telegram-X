@@ -34,6 +34,7 @@ import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
 import org.thunderdog.challegram.tool.PorterDuffPaint;
 import org.thunderdog.challegram.tool.Screen;
+import org.thunderdog.challegram.unsorted.Settings;
 import org.thunderdog.challegram.util.text.Text;
 import org.thunderdog.challegram.widget.FileProgressComponent;
 
@@ -65,7 +66,7 @@ public class TGMessageCall extends TGMessage {
     this.callIconId = CallItem.getSubtitleIcon(callRaw, isOutgoing());
     this.callIconColorId = CallItem.getSubtitleIconColorId(callRaw);
     boolean isFullSubtitle = useBubbles() || callRaw.duration > 0;
-    String title = Lang.getString(isFullSubtitle ? TD.getCallName(callRaw, isOutgoing(), true) : isOutgoing() ? R.string.OutgoingCall : R.string.IncomingCall);
+    String title = Lang.getString(isFullSubtitle ? TD.getCallName(callRaw, isOutgoing(), true) : callRaw.isVideo ? (isOutgoing() ? R.string.OutgoingVideoCall : R.string.IncomingVideoCall) : (isOutgoing() ? R.string.OutgoingCall : R.string.IncomingCall));
     String subtitle = CallItem.getSubtitle(msg, isFullSubtitle, 1);
     if (useBubbles()) {
       StringBuilder b = new StringBuilder();
@@ -157,7 +158,7 @@ public class TGMessageCall extends TGMessage {
             return false;
           }
           performClickSoundFeedback();
-          tdlib.context().calls().makeCall(controller(), userId, null);
+          tdlib.context().calls().makeCall(controller(), userId, null, Settings.instance().needOutboundCallsPrompt(), callRaw.isVideo);
           return true;
         }
         break;

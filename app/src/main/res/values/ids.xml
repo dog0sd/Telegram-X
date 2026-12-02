@@ -1257,6 +1257,11 @@
   <item type="id" name="btn_phone_copy" />
   <item type="id" name="btn_phone_share" />
   <item type="id" name="btn_phone_call" />
+  <item type="id" name="btn_videoCall" />
+  <item type="id" name="btn_switchCamera" />
+  <item type="id" name="btn_switchVideo" />
+  <item type="id" name="btn_screenShare" />
+  <item type="id" name="btn_shareVideo" />
   <item type="id" name="btn_telegram_call" />
   <item type="id" name="btn_username_copy" />
   <item type="id" name="btn_username_edit" />

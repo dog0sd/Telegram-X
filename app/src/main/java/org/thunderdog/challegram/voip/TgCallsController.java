@@ -35,13 +35,14 @@ public class TgCallsController extends VoIPInstance {
     @NonNull CallOptions options,
     @NonNull ConnectionStateListener stateListener,
     String version,
-    @Nullable byte[] opusDnnWeights
+    @Nullable byte[] opusDnnWeights,
+    @Nullable CallVideoCapture videoCapture
   ) {
     super(tdlib, call, configuration, options, stateListener);
     if (configuration.state.encryptionKey.length != 256)
       throw new IllegalArgumentException(Integer.toString(configuration.state.encryptionKey.length));
     this.version = version;
-    this.nativePtr = newInstance(version, configuration, options, opusDnnWeights);
+    this.nativePtr = newInstance(version, configuration, options, opusDnnWeights, videoCapture != null ? videoCapture.nativePtr() : 0);
   }
 
   private long nativePtr () {
@@ -55,7 +56,8 @@ public class TgCallsController extends VoIPInstance {
     @NonNull String version,
     @NonNull CallConfiguration configuration,
     @NonNull CallOptions options,
-    @Nullable byte[] opusDnnWeights
+    @Nullable byte[] opusDnnWeights,
+    long capturePtr
   );
 
   private native long preferredConnectionId (long ptr);
@@ -69,6 +71,9 @@ public class TgCallsController extends VoIPInstance {
   private native void updateMicrophoneDisabled (long ptr, boolean isDisabled);
   private native void updateEchoCancellationStrength (long ptr, int strength);
   private native void updateAudioOutputGainControlEnabled (long ptr, boolean isEnabled);
+  private native void updateVideoCapture (long ptr, long capturePtr);
+  private native void notifyVideoDeviceUpdated (long ptr);
+  private native void updateIncomingVideoOutput (long ptr, @Nullable Object sink);
   private native void destroyInstance (long ptr);
 
   @Override
@@ -104,6 +109,27 @@ public class TgCallsController extends VoIPInstance {
   @Override
   protected synchronized void handleNetworkTypeChange (@CallNetworkType int type) {
     updateNetworkType(nativePtr(), type);
+  }
+
+  @Override
+  public synchronized void setVideoCapture (@Nullable CallVideoCapture videoCapture) {
+    if (nativePtr != 0) {
+      updateVideoCapture(nativePtr, videoCapture != null ? videoCapture.nativePtr() : 0);
+    }
+  }
+
+  @Override
+  public synchronized void onVideoDeviceUpdated () {
+    if (nativePtr != 0) {
+      notifyVideoDeviceUpdated(nativePtr);
+    }
+  }
+
+  @Override
+  public synchronized void setIncomingVideoOutput (@Nullable Object sink) {
+    if (nativePtr != 0) {
+      updateIncomingVideoOutput(nativePtr, sink);
+    }
   }
 
   @Override
