@@ -14,7 +14,9 @@ package org.thunderdog.challegram.util.text;
 
 import android.graphics.Canvas;
 import android.graphics.Path;
+import android.graphics.drawable.Drawable;
 
+import androidx.annotation.ColorInt;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
@@ -120,6 +122,56 @@ public class TextMedia implements Destroyable, TdlibEmojiManager.Watcher {
       imageFile.setSize(Screen.dp(Math.max(icon.width, icon.height)));
       imageFile.setNoBlur();
     }
+  }
+
+  private @Nullable String formulaExpression;
+  private float formulaTextSize;
+  private @Nullable Drawable formulaDrawable;
+  private int formulaColor;
+
+  public TextMedia (Text source, Tdlib tdlib, String keyId, long id, String expression, float textSizePx, @ColorInt int color) {
+    if (tdlib == null)
+      throw new IllegalArgumentException();
+    this.source = source;
+    this.tdlib = tdlib;
+    this.keyId = keyId;
+    this.id = id;
+    this.customEmojiId = 0;
+    this.formulaExpression = expression;
+    this.formulaTextSize = textSizePx;
+    this.formulaColor = color;
+    this.formulaDrawable = FormulaRenderer.render(expression, textSizePx, color);
+    this.width = formulaDrawable != null ? formulaDrawable.getIntrinsicWidth() : 0;
+    this.height = formulaDrawable != null ? formulaDrawable.getIntrinsicHeight() : 0;
+  }
+
+  public static String keyForFormula (String expression, float textSizePx) {
+    return "formula_" + textSizePx + "_" + expression;
+  }
+
+  public boolean isFormula () {
+    return formulaDrawable != null;
+  }
+
+  public void drawFormula (Canvas c, int left, int top, int right, int bottom, @ColorInt int color, float alpha) {
+    if (formulaDrawable == null) {
+      return;
+    }
+    if (color != formulaColor) {
+      Drawable recolored = FormulaRenderer.render(formulaExpression, formulaTextSize, color);
+      if (recolored != null) {
+        formulaDrawable = recolored;
+        formulaColor = color;
+      }
+    }
+    final int saveCount = alpha < 1f ? c.saveLayerAlpha(left, top, right, bottom, Math.round(alpha * 255f)) : Views.save(c);
+    c.translate(left, top);
+    final int drawableWidth = Math.max(1, formulaDrawable.getIntrinsicWidth());
+    final int drawableHeight = Math.max(1, formulaDrawable.getIntrinsicHeight());
+    c.scale((float) (right - left) / drawableWidth, (float) (bottom - top) / drawableHeight);
+    formulaDrawable.setBounds(0, 0, drawableWidth, drawableHeight);
+    formulaDrawable.draw(c);
+    Views.restore(c, saveCount);
   }
 
   public static String keyForIcon (Tdlib tdlib, TdApi.RichTextIcon icon)  {
@@ -269,6 +321,9 @@ public class TextMedia implements Destroyable, TdlibEmojiManager.Watcher {
   }
 
   public void requestFiles (ComplexReceiver receiver) {
+    if (isFormula()) {
+      return;
+    }
     long displayMediaKey = getDisplayMediaKey();
     if (displayMediaKey == -1)
       throw new IllegalStateException();

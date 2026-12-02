@@ -391,6 +391,10 @@ public class TextPart {
       final long displayMediaKey = media.getDisplayMediaKey();
       final int iconY = y + textPaint.baselineShift - (isCustomEmoji() ? Screen.dp(1.5f) : 0);
       final int height = this.height == -1 ? (int) width : this.height;
+      if (media.isFormula()) {
+        media.drawFormula(c, x, iconY, (int) (x + width), iconY + height, textPaint.getColor() | 0xFF000000, textAlpha);
+        return;
+      }
       if (receiver != null && displayMediaKey != -1) {
         final boolean needTranslate = media.attachedToParts.size() > 1;
         final boolean isFirst = needTranslate && media.attachedToParts.get(0) == this;

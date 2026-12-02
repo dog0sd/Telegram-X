@@ -73,6 +73,11 @@ public final class TextColorSets {
           return isPressed ? ColorId.iv_textReferenceOutlinePressed : ColorId.iv_textReferenceOutline;
         }
       },
+      BUTTON_DANGER = () -> ColorId.textNegative,
+      BUTTON_SUCCESS = () -> ColorId.fillingPositive,
+      BUTTON_PRIMARY = () -> ColorId.iv_textLink,
+      DIFF_OLD = () -> ColorId.textNegative,
+      DIFF_NEW = () -> ColorId.fillingPositive,
       FOOTER = () -> ColorId.iv_pageFooter,
       CAPTION = () -> ColorId.iv_caption,
       PULL_QUOTE = () -> ColorId.iv_pullQuote,

@@ -249,8 +249,14 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
     return speechRecognition;
   }
 
+  private boolean speechRecognitionDisabled;
+
+  public void disableSpeechRecognition () {
+    speechRecognitionDisabled = true;
+  }
+
   private boolean needTranscribeButton () {
-    return waveform != null && speechRecognition != null && speechRecognition.isAvailable();
+    return !speechRecognitionDisabled && waveform != null && speechRecognition != null && speechRecognition.isAvailable();
   }
 
   private int getTranscribeButtonWidth () {

@@ -48,8 +48,9 @@ public class PageBlockFile extends PageBlock {
 
   @Override
   public boolean onClick (View view, boolean isLongPress) {
-    if (!isLongPress) {
-      context.tdlib().context().player().playPauseMessage(context.tdlib(), result.getPlayPauseMessage(), playListBuilder);
+    TdApi.Message playPauseMessage = result.getPlayPauseMessage();
+    if (!isLongPress && playPauseMessage != null) {
+      context.tdlib().context().player().playPauseMessage(context.tdlib(), playPauseMessage, playListBuilder);
       return true;
     }
     return false;

@@ -1740,6 +1740,13 @@ public class MediaItem implements MessageSourceProvider, InvalidateContentProvid
     return getShareFile() != null;
   }
 
+  public boolean canBeSavedAfterDownload () {
+    if (targetFile == null || isLoaded() || (msg != null && !msg.canBeSaved)) {
+      return false;
+    }
+    return (type == TYPE_PHOTO || type == TYPE_VIDEO || type == TYPE_GIF) && getShareMimeType() != null;
+  }
+
   public boolean canBeReported () {
     if (msg != null) {
       return tdlib.canReportMessage(msg);

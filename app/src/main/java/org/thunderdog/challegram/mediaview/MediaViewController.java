@@ -1683,6 +1683,9 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       }
       ids.append(R.id.btn_saveToGallery);
       strings.append(R.string.SaveToGallery);
+    } else if (item.canBeSavedAfterDownload()) {
+      ids.append(R.id.btn_saveToGallery);
+      strings.append(R.string.SaveToGallery);
     }
 
     if (mode != MODE_SECRET && mode != MODE_GALLERY && item.canBeSaved() && item.canBeShared()) {
@@ -1758,14 +1761,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
   public void onMoreItemPressed (int id) {
     MediaItem item = stack.getCurrent();
     if (id == R.id.btn_saveToGallery) {
-      TdApi.File file = item.getTargetFile();
-      tdlib.files().isFileLoadedAndExists(file, isLoadedAndExists -> {
-        if (isLoadedAndExists) {
-          runOnUiThreadOptional(() -> {
-            U.copyToGallery(context, file.local.path, item.isAnimatedAvatar() || item.isGifType() ? U.TYPE_GIF : item.isVideo() ? U.TYPE_VIDEO : U.TYPE_PHOTO);
-          });
-        }
-      });
+      MediaGallerySaver.save(context, tdlib, item);
     } else if (id == R.id.btn_saveGif) {
       TdApi.File file = item.getTargetFile();
       if (file != null) {
@@ -2123,7 +2119,7 @@ public class MediaViewController extends ViewController<MediaViewController.Args
       }
       case ANIMATION_TYPE_FADE: {
         if (headerView != null) {
-          headerView.setAlpha(Math.min(alpha, getForceEditModeVisibility()));
+          headerView.setAlpha(Math.min(alpha, 1f - getForceEditModeVisibility()));
         }
         break;
       }

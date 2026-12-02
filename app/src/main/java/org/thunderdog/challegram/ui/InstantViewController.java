@@ -76,14 +76,30 @@ import tgx.td.Td;
 
 public class InstantViewController extends ViewController<InstantViewController.Args> implements Menu, TGLegacyManager.EmojiLoadListener, Text.ClickCallback, View.OnClickListener, View.OnLongClickListener, TGPlayerController.PlayListBuilder {
   public static class Args {
-    public final TdApi.LinkPreview linkPreview;
+    public final @Nullable TdApi.LinkPreview linkPreview;
+    public final @Nullable TdApi.Message richMessage;
     public TdApi.WebPageInstantView instantView;
     public String anchorLink;
 
     public Args (TdApi.LinkPreview linkPreview, TdApi.WebPageInstantView instantView, String anchorLink) {
       this.linkPreview = linkPreview;
+      this.richMessage = null;
       this.instantView = instantView;
       this.anchorLink = anchorLink;
+    }
+
+    private Args (TdApi.Message richMessage, TdApi.WebPageInstantView instantView) {
+      this.linkPreview = null;
+      this.richMessage = richMessage;
+      this.instantView = instantView;
+    }
+
+    public static Args forRichMessage (TdApi.Message message) {
+      return new Args(message, toInstantView(((TdApi.MessageRichMessage) message.content).message));
+    }
+
+    private static TdApi.WebPageInstantView toInstantView (TdApi.RichMessage richMessage) {
+      return new TdApi.WebPageInstantView(richMessage.blocks, 0, Config.SUPPORTED_INSTANT_VIEW_VERSION, richMessage.isRtl, richMessage.isFull, null);
     }
   }
 
@@ -140,6 +156,13 @@ public class InstantViewController extends ViewController<InstantViewController.
   @Override
   public void onMenuItemPressed (int id, View view) {
     if (id == R.id.menu_btn_forward) {
+      Args shareArgs = getArgumentsStrict();
+      if (shareArgs.richMessage != null) {
+        ShareController c = new ShareController(context, tdlib);
+        c.setArguments(new ShareController.Args(shareArgs.richMessage));
+        c.show();
+        return;
+      }
       String link = getArgumentsStrict().linkPreview.url;
       ShareController c = new ShareController(context, tdlib);
       ShareController.Args args = new ShareController.Args(link);
@@ -154,14 +177,15 @@ public class InstantViewController extends ViewController<InstantViewController.
 
   @Override
   public CharSequence getName () {
-    return getArgumentsStrict().linkPreview.siteName;
+    Args args = getArgumentsStrict();
+    return args.richMessage != null ? tdlib.chatTitle(args.richMessage.chatId) : args.linkPreview.siteName;
   }
 
   @Override
   public boolean onUrlClick (View view, String url, boolean promptUser, @NonNull TdlibUi.UrlOpenParameters openParameters) {
     String instantViewUrl = getUrl();
     boolean needFallback = false;
-    Uri fromUri = Strings.wrapHttps(instantViewUrl);
+    Uri fromUri = getArgumentsStrict().richMessage != null ? null : Strings.wrapHttps(instantViewUrl);
     if (fromUri != null && tdlib.isKnownHost(fromUri.getHost(), false)) {
       List<String> segments = fromUri.getPathSegments();
       if (segments != null && segments.size() == 1 && segments.get(0).equals("iv")) {
@@ -174,7 +198,11 @@ public class InstantViewController extends ViewController<InstantViewController.
         }
       }
     }
-    tdlib.ui().openUrl(this, url, new TdlibUi.UrlOpenParameters(openParameters).forceInstantView().referer(instantViewUrl).instantViewFallbackUrl(needFallback ? url : null));
+    TdlibUi.UrlOpenParameters parameters = new TdlibUi.UrlOpenParameters(openParameters);
+    if (getArgumentsStrict().richMessage == null) {
+      parameters.forceInstantView().referer(instantViewUrl).instantViewFallbackUrl(needFallback ? url : null);
+    }
+    tdlib.ui().openUrl(this, url, parameters);
     return true;
   }
 
@@ -224,6 +252,50 @@ public class InstantViewController extends ViewController<InstantViewController.
   public boolean onLongClick (View v) {
     PageBlock pageBlock = getPageBlock(v);
     return pageBlock != null && pageBlock.isClickable() && pageBlock.onClick(v, true);
+  }
+
+  @Override
+  public boolean onButtonClick (View view, TdApi.InlineButton button, @NonNull TdlibUi.UrlOpenParameters openParameters) {
+    TdApi.Message message = getArgumentsStrict().richMessage;
+    if (message == null || button.type == null) {
+      return false;
+    }
+    switch (button.type.getConstructor()) {
+      case TdApi.InlineKeyboardButtonTypeUrl.CONSTRUCTOR:
+        tdlib.ui().openUrl(this, ((TdApi.InlineKeyboardButtonTypeUrl) button.type).url, openParameters);
+        return true;
+      case TdApi.InlineKeyboardButtonTypeCopyText.CONSTRUCTOR:
+        UI.copyText(((TdApi.InlineKeyboardButtonTypeCopyText) button.type).text, R.string.CopiedText);
+        return true;
+      case TdApi.InlineKeyboardButtonTypeUser.CONSTRUCTOR:
+        tdlib.ui().openPrivateProfile(this, ((TdApi.InlineKeyboardButtonTypeUser) button.type).userId, openParameters);
+        return true;
+      case TdApi.InlineKeyboardButtonTypeCallback.CONSTRUCTOR: {
+        TdApi.CallbackQueryPayload payload = new TdApi.CallbackQueryPayloadData(((TdApi.InlineKeyboardButtonTypeCallback) button.type).data);
+        tdlib.send(new TdApi.GetCallbackQueryAnswer(message.chatId, message.id, payload), (answer, error) -> {
+          if (error != null) {
+            UI.showError(error);
+            return;
+          }
+          runOnUiThreadOptional(() -> {
+            if (!StringUtils.isEmpty(answer.url)) {
+              openLinkAlert(answer.url, openParameters);
+            }
+            if (!StringUtils.isEmpty(answer.text)) {
+              if (answer.showAlert) {
+                openOkAlert(tdlib.messageUsername(message), answer.text);
+              } else {
+                UI.showToast(answer.text, Toast.LENGTH_SHORT);
+              }
+            }
+          });
+        });
+        return true;
+      }
+      default:
+        UI.showToast(R.string.UnsupportedMessage, Toast.LENGTH_SHORT);
+        return true;
+    }
   }
 
   @Override
@@ -490,36 +562,69 @@ public class InstantViewController extends ViewController<InstantViewController.
     // recyclerView.setItemAnimator(new CustomItemAnimator(Anim.DECELERATE_INTERPOLATOR, 180l));
 
     if (!isReplace) {
-      tdlib.send(new TdApi.GetWebPageInstantView(getUrl(), false), (webPageInstantView, error) -> {
-        if (error != null) {
-          UI.showError(error);
-        } else {
-          runOnUiThreadOptional(() -> {
-            if (!TD.hasInstantView(instantView.version)) {
-              UI.showToast(R.string.InstantViewUnsupported, Toast.LENGTH_SHORT);
-              UI.openUrl(getUrl());
-            } else {
-              List<PageBlock> pageBlocks;
-              try {
-                pageBlocks = parsePageBlocks(instantView);
-              } catch (PageBlock.UnsupportedPageBlockException ignored) {
-                return;
-              }
-              getArgumentsStrict().instantView = instantView;
-              buildCells(pageBlocks, true);
-            }
-          });
-        }
-      });
+      if (args.richMessage != null) {
+        loadFullRichMessage(args.richMessage);
+      } else {
+        loadFullInstantView(instantView);
+      }
     }
   }
 
+  private void loadFullRichMessage (TdApi.Message message) {
+    if (((TdApi.MessageRichMessage) message.content).message.isFull) {
+      return;
+    }
+    tdlib.send(new TdApi.GetFullRichMessage(message.chatId, message.id), (richMessage, error) -> {
+      if (error != null) {
+        UI.showError(error);
+        return;
+      }
+      runOnUiThreadOptional(() -> {
+        Args args = getArgumentsStrict();
+        args.instantView = Args.toInstantView(richMessage);
+        List<PageBlock> pageBlocks;
+        try {
+          pageBlocks = parsePageBlocks(args.instantView);
+        } catch (PageBlock.UnsupportedPageBlockException ignored) {
+          return;
+        }
+        buildCells(pageBlocks, true);
+      });
+    });
+  }
+
+  private void loadFullInstantView (TdApi.WebPageInstantView instantView) {
+    tdlib.send(new TdApi.GetWebPageInstantView(getUrl(), false), (webPageInstantView, error) -> {
+      if (error != null) {
+        UI.showError(error);
+      } else {
+        runOnUiThreadOptional(() -> {
+          if (!TD.hasInstantView(instantView.version)) {
+            UI.showToast(R.string.InstantViewUnsupported, Toast.LENGTH_SHORT);
+            UI.openUrl(getUrl());
+          } else {
+            List<PageBlock> pageBlocks;
+            try {
+              pageBlocks = parsePageBlocks(instantView);
+            } catch (PageBlock.UnsupportedPageBlockException ignored) {
+              return;
+            }
+            getArgumentsStrict().instantView = instantView;
+            buildCells(pageBlocks, true);
+          }
+        });
+      }
+    });
+  }
+
   public String getUrl () {
-    return getArgumentsStrict().linkPreview.url;
+    TdApi.LinkPreview linkPreview = getArgumentsStrict().linkPreview;
+    return linkPreview != null ? linkPreview.url : "";
   }
 
   public String getDisplayUrl () {
-    return getArgumentsStrict().linkPreview.displayUrl;
+    TdApi.LinkPreview linkPreview = getArgumentsStrict().linkPreview;
+    return linkPreview != null ? linkPreview.displayUrl : "";
   }
 
   @Nullable

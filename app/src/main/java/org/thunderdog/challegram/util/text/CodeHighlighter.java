@@ -38,12 +38,12 @@ public final class CodeHighlighter {
   private CodeHighlighter () { }
 
   // Same as in syntax.cpp
-  static final int STYLE_COLOR_MASK = 0xff;
+  public static final int STYLE_COLOR_MASK = 0xff;
   static final int STYLE_BOLD = 1 << 8;
   static final int STYLE_ITALIC = 1 << 9;
 
   // In the order of COLORED_TYPES of syntax.cpp
-  static final int[] COLOR_IDS = {
+  public static final int[] COLOR_IDS = {
     0,
     ColorId.syntaxComment,
     ColorId.syntaxBlockComment,

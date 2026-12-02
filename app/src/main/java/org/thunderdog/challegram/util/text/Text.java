@@ -297,6 +297,8 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
   private SparseArrayCompat<Path> pressHighlights;
   private List<int[]> lineSizes;
   private int builtInEmojiCount, customEmojiCount;
+  private static final float FORMULA_SCALE = 1.1f;
+
   private Map<String, TextMedia> media;
   private @Nullable TextEntity[] entities;
 
@@ -805,7 +807,7 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
       int entityStart = entities[entityIndex].getStart();
       int entityEnd = entities[entityIndex].getEnd();
 
-      if (entityEnd - entityStart == 0 && !entities[entityIndex].isIcon()) // Ignore anchors
+      if (entityEnd - entityStart == 0 && !entities[entityIndex].isIcon() && !entities[entityIndex].isFormula()) // Ignore anchors
         continue;
 
       if (end <= entityStart || start < entityEnd || (entityEnd == entityStart && start == entityStart)) {
@@ -1542,6 +1544,8 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
     if (end - start == 0) {
       if (entity != null && entity.isIcon()) {
         processIcon(in, start, out, entity);
+      } else if (entity != null && entity.isFormula()) {
+        processFormula(in, start, out, entity, getLayoutPaint(entity));
       }
       return;
     }
@@ -1596,6 +1600,48 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
 
     currentX += iconWidth;
     maxPartHeight = Math.max(iconHeight, maxPartHeight);
+  }
+
+  private void processFormula (String in, int index, ArrayList<TextPart> out, @NonNull TextEntity entity, TextPaint paint) {
+    lastPart = null;
+
+    if (entity.tdlib == null)
+      throw new IllegalArgumentException();
+
+    final String expression = entity.getFormula();
+    final float textSize = paint.getTextSize() * FORMULA_SCALE;
+    final TextMedia formula = newOrExistingMedia(TextMedia.keyForFormula(expression, textSize), index, index, (keyId, id) ->
+      new TextMedia(this, entity.tdlib, keyId, id, expression, textSize, getTextColor())
+    );
+    if (!formula.isFormula()) {
+      return;
+    }
+
+    int formulaWidth = formula.getWidth();
+    int formulaHeight = formula.getHeight();
+    int maxWidth = getLineMaxWidth(getLineCount(), currentY);
+
+    if (currentX > 0 && currentX + formulaWidth > maxWidth) {
+      newLineOrEllipsis(out, in);
+      maxWidth = getLineMaxWidth(getLineCount(), currentY);
+    }
+    if (formulaWidth > maxWidth) {
+      formulaHeight *= (float) maxWidth / (float) formulaWidth;
+      formulaWidth = maxWidth;
+    }
+
+    TextPart part = new TextPart(this, in, index, index, getLineCount(), paragraphCount);
+    part.setXY(currentX, currentY);
+    part.setWidth(formulaWidth);
+    part.setHeight(formulaHeight);
+    part.setEntity(entity);
+    part.setBidiEntity(getBidiEntity(index));
+    part.attachToMedia(formula);
+
+    out.add(part);
+
+    currentX += formulaWidth;
+    maxPartHeight = Math.max(formulaHeight, maxPartHeight);
   }
 
   private void processEmoji (String in, int start, int end, @Nullable EmojiInfo info, ArrayList<TextPart> out, @Nullable TextEntity entity) {
@@ -2927,7 +2973,7 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
     return parts.get(index);
   }
 
-  int getPartCount () {
+  public int getPartCount () {
     return parts != null ? parts.size() : 0;
   }
 
@@ -4305,6 +4351,93 @@ public class Text implements Runnable, Emoji.CountLimiter, CounterTextPart, List
       }
     }
     return -1;
+  }
+
+  public int findSelectionPart (int x, int y) {
+    if (parts == null || isDestroyed()) {
+      return -1;
+    }
+    return findTextPart(x, y, lastStartX, lastEndX, lastEndXBottomPadding, lastStartY, false);
+  }
+
+  public int getSelectionOffset (int partIndex, int x) {
+    if (parts == null || partIndex < 0 || partIndex >= parts.size()) {
+      return -1;
+    }
+    TextPart part = parts.get(partIndex);
+    int start = part.getStart();
+    int end = part.getEnd();
+    if (end <= start) {
+      return start;
+    }
+    final String text = getText();
+    final TextPaint paint = getTextPaint(part.getEntity());
+    final int bidiEntity = part.getBidiEntity();
+    final int partX = part.makeX(lastStartX, lastEndX, lastEndXBottomPadding);
+    if (part.isRtl()) {
+      float distance = partX + part.getWidth() - x;
+      return start + runPrefixLength(text, start, end, paint, bidiEntity, distance, true);
+    } else {
+      return start + runPrefixLength(text, start, end, paint, bidiEntity, x - partX, false);
+    }
+  }
+
+  private static float measureWholeTextRun (@BiDiEntity int bidiEntity, String text, int start, int end, Paint paint) {
+    return BiDiUtils.measureTextRun(bidiEntity, text, start, end, 0, text.length(), paint);
+  }
+
+  private static int runPrefixLength (String text, int start, int end, TextPaint paint, int bidiEntity, float maxWidth, boolean rtl) {
+    int low = 0, high = end - start, best = 0;
+    while (low <= high) {
+      int mid = (low + high) >>> 1;
+      int from = rtl ? end - mid : start;
+      int to = rtl ? end : start + mid;
+      float width = measureWholeTextRun(bidiEntity, text, from, to, paint);
+      if (width <= maxWidth) {
+        best = mid;
+        low = mid + 1;
+      } else {
+        high = mid - 1;
+      }
+    }
+    return best;
+  }
+
+  public void drawSelection (Canvas c, int startX, int endX, int endXBottomPadding, int startY, int selStart, int selEnd, @NonNull Paint paint, @Nullable RectF outEndRect) {
+    if (parts == null || selStart >= selEnd) {
+      return;
+    }
+    final String text = getText();
+    for (int i = 0; i < parts.size(); i++) {
+      TextPart part = parts.get(i);
+      int partStart = part.getStart();
+      int partEnd = part.getEnd();
+      if (partEnd <= partStart || partEnd <= selStart || partStart >= selEnd || part.isWhitespace()) {
+        continue;
+      }
+      int from = Math.max(partStart, selStart);
+      int to = Math.min(partEnd, selEnd);
+      final int partX = part.makeX(startX, endX, endXBottomPadding);
+      final float fullWidth = part.getWidth();
+      final TextPaint textPaint = getTextPaint(part.getEntity());
+      final int bidiEntity = part.getBidiEntity();
+      final float left, right;
+      if (part.isRtl()) {
+        right = partX + fullWidth - (from > partStart ? measureWholeTextRun(bidiEntity, text, from, partEnd, textPaint) : 0f);
+        left = to == partEnd ? partX : partX + fullWidth - measureWholeTextRun(bidiEntity, text, to, partEnd, textPaint);
+      } else {
+        left = partX + (from > partStart ? measureWholeTextRun(bidiEntity, text, partStart, from, textPaint) : 0f);
+        right = to == partEnd ? partX + fullWidth : partX + measureWholeTextRun(bidiEntity, text, partStart, to, textPaint);
+      }
+      if (right <= left) {
+        continue;
+      }
+      int py = startY + part.getY() + getPartVerticalOffset(part);
+      if (outEndRect != null && to == selEnd) {
+        outEndRect.set(left, py, right, py + getPartHeight(part));
+      }
+      c.drawRect(left, py, right, py + getPartHeight(part), paint);
+    }
   }
 
   private ViewProvider viewProvider;

@@ -18,6 +18,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
 import org.drinkless.tdlib.TdApi;
+import org.thunderdog.challegram.data.RichMessages;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.unsorted.Settings;
 
@@ -311,7 +312,7 @@ public class TdlibNotificationGroup implements Iterable<TdlibNotification> {
                 } else {
                   boolean changed = !Td.equalsTo(pushMessage.senderId, message.senderId); // FIXME TDLib?
                   if (!changed) {
-                    TdApi.FormattedText text = Td.textOrCaption(message.content); // TODO: server should include entities in push content
+                    TdApi.FormattedText text = RichMessages.textOrCaption(message.content); // TODO: server should include entities in push content
                     if (!Td.isEmpty(text) && text.entities != null && text.entities.length > 0) {
                       for (TdApi.TextEntity entity : text.entities) {
                         if (TD.isVisual(entity.type, false)) {

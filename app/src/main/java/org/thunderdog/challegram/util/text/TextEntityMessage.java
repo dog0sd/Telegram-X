@@ -703,7 +703,14 @@ public class TextEntityMessage extends TextEntity {
       copyText = sb.subSequence(clickableEntity.offset, clickableEntity.offset + clickableEntity.length);
     }
 
-    final boolean canShare = Td.isUrl(clickableEntity.type) || Td.isTextUrl(clickableEntity.type);
+    final int entityConstructor = clickableEntity.type.getConstructor();
+    final boolean canShare = Td.isUrl(clickableEntity.type) || Td.isTextUrl(clickableEntity.type) ||
+      entityConstructor == TdApi.TextEntityTypeEmailAddress.CONSTRUCTOR ||
+      entityConstructor == TdApi.TextEntityTypePhoneNumber.CONSTRUCTOR ||
+      Td.isMentionName(clickableEntity.type);
+    final String shareText = Td.isMentionName(clickableEntity.type) ?
+      "tg://user?id=" + ((TdApi.TextEntityTypeMentionName) clickableEntity.type).userId :
+      copyText.toString();
     final int size = canShare ? 3 : 2;
     IntList ids = new IntList(size);
     StringList strings = new StringList(size);
@@ -720,7 +727,9 @@ public class TextEntityMessage extends TextEntity {
       case TdApi.TextEntityTypeDateTime.CONSTRUCTOR:
 
       case TdApi.TextEntityTypeMention.CONSTRUCTOR:
-      case TdApi.TextEntityTypeMentionName.CONSTRUCTOR: {
+      case TdApi.TextEntityTypeMentionName.CONSTRUCTOR:
+      case TdApi.TextEntityTypeEmailAddress.CONSTRUCTOR:
+      case TdApi.TextEntityTypePhoneNumber.CONSTRUCTOR: {
         ids.append(R.id.btn_openLink);
         strings.append(
           Td.isBankCardNumber(clickableEntity.type) || Td.isTonAddress(clickableEntity.type) ?
@@ -730,8 +739,6 @@ public class TextEntityMessage extends TextEntity {
         icons.append(R.drawable.baseline_open_in_browser_24);
         break;
       }
-      case TdApi.TextEntityTypeEmailAddress.CONSTRUCTOR:
-      case TdApi.TextEntityTypePhoneNumber.CONSTRUCTOR:
       case TdApi.TextEntityTypePreCode.CONSTRUCTOR:
       case TdApi.TextEntityTypeCode.CONSTRUCTOR:
       case TdApi.TextEntityTypePre.CONSTRUCTOR:
@@ -758,11 +765,9 @@ public class TextEntityMessage extends TextEntity {
       }
     }
 
-    if (!Td.isMentionName(clickableEntity.type)) {
-      ids.append(R.id.btn_copyText);
-      strings.append(Td.isMention(clickableEntity.type) ? R.string.CopyUsername : R.string.Copy);
-      icons.append(R.drawable.baseline_content_copy_24);
-    }
+    ids.append(R.id.btn_copyText);
+    strings.append(Td.isMention(clickableEntity.type) ? R.string.CopyUsername : R.string.Copy);
+    icons.append(R.drawable.baseline_content_copy_24);
 
     final String copyLink;
 
@@ -802,6 +807,9 @@ public class TextEntityMessage extends TextEntity {
           case TdApi.TextEntityTypeBlockQuote.CONSTRUCTOR:
           case TdApi.TextEntityTypeTonAddress.CONSTRUCTOR:
           case TdApi.TextEntityTypeExpandableBlockQuote.CONSTRUCTOR:
+          case TdApi.TextEntityTypeEmailAddress.CONSTRUCTOR:
+          case TdApi.TextEntityTypePhoneNumber.CONSTRUCTOR:
+          case TdApi.TextEntityTypeMentionName.CONSTRUCTOR:
           case TdApi.TextEntityTypePreCode.CONSTRUCTOR:
           case TdApi.TextEntityTypeCode.CONSTRUCTOR:
           case TdApi.TextEntityTypePre.CONSTRUCTOR:
@@ -824,7 +832,7 @@ public class TextEntityMessage extends TextEntity {
       } else if (id == R.id.btn_shareLink) {
         if (shareState[0] == 0) {
           shareState[0] = 1;
-          TD.shareLink(new TdlibContext(context.context(), tdlib), copyText.toString());
+          TD.shareLink(new TdlibContext(context.context(), tdlib), shareText);
         }
       } else if (id == R.id.btn_openLink) {
         performClick(itemView, text, part, clickCallback, true);

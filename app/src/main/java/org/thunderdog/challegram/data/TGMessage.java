@@ -356,7 +356,8 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
       this.forumTopicKey = null;
     }
 
-    this.mTranslationsManager = new TranslationsManager(tdlib, this, this::setTranslatedStatus, this::setTranslationResult, this::showTranslateErrorMessageBubbleMode);
+    this.mTranslationsManager = new TranslationsManager(tdlib, this, this::setTranslatedStatus, this::setTranslationResult, this::showTranslateErrorMessageBubbleMode)
+      .setRichResultDelegate(this::setRichTranslationResult);
 
     this.bubblePath = new Path();
     this.bubblePathRect = new RectF();
@@ -7231,6 +7232,10 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     return ((flags & FLAG_IGNORE_SWIPE) == 0);
   }
 
+  public boolean claimsHorizontalSwipe (float x, float y, float diffX) {
+    return false;
+  }
+
   public void normalizeTranslation (final View view, @Nullable final Runnable after, final boolean needDelay) {
     if (translation == 0f) {
       return;
@@ -7829,6 +7834,24 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     );
   }
 
+  public final TextColorSet getHeaderAuthorColorSet () {
+    final TdlibAccentColor accentColor = forceForwardOrImportInfo() ? forwardInfo.getAuthorAccentColor() : sender.getAccentColor();
+    if (!needColoredNames() || accentColor == null) {
+      return getChatAuthorColorSet();
+    }
+    return new TextColorSetOverride(getChatAuthorColorSet()) {
+      @Override
+      public int defaultTextColor () {
+        return accentColor.getNameColor();
+      }
+
+      @Override
+      public int clickableTextColor (boolean isPressed) {
+        return accentColor.getNameColor();
+      }
+    };
+  }
+
   public final TextColorSet getChatAuthorColorSet () {
     return overrideWithAccent(
       pick(TextColorSets.Regular.MESSAGE_AUTHOR, TextColorSets.BubbleOut.MESSAGE_AUTHOR, TextColorSets.BubbleIn.MESSAGE_AUTHOR),
@@ -8151,7 +8174,34 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
         trackSponsoredMessageClicked();
         return false;
       }
+
+      @Override
+      public boolean onButtonClick (View view, TdApi.InlineButton button, @NonNull TdlibUi.UrlOpenParameters openParameters) {
+        return TGMessage.this.onButtonClick(view, button, openParameters);
+      }
+
+      @Override
+      public boolean onAnchorClick (View view, String anchor) {
+        return TGMessage.this.onAnchorClick(view, anchor);
+      }
+
+      @Override
+      public boolean onReferenceClick (View view, String name, String referenceAnchorName, @NonNull TdlibUi.UrlOpenParameters openParameters) {
+        return TGMessage.this.onReferenceClick(view, name, referenceAnchorName, openParameters);
+      }
     };
+  }
+
+  protected boolean onButtonClick (View view, TdApi.InlineButton button, @NonNull TdlibUi.UrlOpenParameters openParameters) {
+    return false;
+  }
+
+  protected boolean onAnchorClick (View view, String anchor) {
+    return false;
+  }
+
+  protected boolean onReferenceClick (View view, String name, String referenceAnchorName, @NonNull TdlibUi.UrlOpenParameters openParameters) {
+    return false;
   }
 
   @Nullable
@@ -8614,6 +8664,9 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
           }
           return new TGMessageText(context, msg, nonNull((TdApi.MessageText) content), null);
         }
+        case TdApi.MessageRichMessage.CONSTRUCTOR: {
+          return new TGMessageRichMessage(context, msg, nonNull((TdApi.MessageRichMessage) content));
+        }
         case TdApi.MessageCall.CONSTRUCTOR: {
           return new TGMessageCall(context, msg, nonNull(((TdApi.MessageCall) content)));
         }
@@ -8837,7 +8890,6 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
           return new TGMessageGiveaway(context, msg, (TdApi.MessageGiveaway) content);
         }
         // unsupported
-        case TdApi.MessageRichMessage.CONSTRUCTOR:
         case TdApi.MessageInvoice.CONSTRUCTOR:
         case TdApi.MessagePassportDataSent.CONSTRUCTOR:
         case TdApi.MessageStory.CONSTRUCTOR:
@@ -10124,6 +10176,15 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     manager.updateMessageTranslation(getChatId(), getSmallestId(), text);
   };
 
+  protected void setRichTranslationResult (@Nullable TdApi.RichMessage richMessage) { }
+
+  protected final void refreshTranslation () {
+    final String language = mTranslationsManager.getCurrentTranslatedLanguage();
+    if (language != null) {
+      mTranslationsManager.requestTranslation(language);
+    }
+  }
+
   /*  */
 
   public long getFirstEmojiId () {
@@ -10245,7 +10306,7 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
         final TdApi.FormattedText sep = new TdApi.FormattedText(" ", new TdApi.TextEntity[0]);
         TdApi.FormattedText result = new TdApi.FormattedText("", new TdApi.TextEntity[0]);
         for (TdApi.Message msg : combinedMessages) {
-          final TdApi.FormattedText textPart = msg.content != null ? Td.textOrCaption(msg.content) : null;
+          final TdApi.FormattedText textPart = msg.content != null ? RichMessages.textOrCaption(msg.content) : null;
           if (!Td.isEmpty(textPart)) {
             if (!Td.isEmpty(result)) {
               result = Td.concat(result, sep);
@@ -10256,7 +10317,7 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
         return !Td.isEmpty(result) ? result : null;
       }
     }
-    return msg.content != null ? Td.textOrCaption(msg.content) : null;
+    return msg.content != null ? RichMessages.textOrCaption(msg.content) : null;
   }
 
 

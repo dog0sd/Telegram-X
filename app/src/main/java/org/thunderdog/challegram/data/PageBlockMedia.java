@@ -44,6 +44,7 @@ import org.thunderdog.challegram.mediaview.data.MediaItem;
 import org.thunderdog.challegram.mediaview.data.MediaStack;
 import org.thunderdog.challegram.navigation.HeaderView;
 import org.thunderdog.challegram.navigation.ViewController;
+import org.thunderdog.challegram.telegram.Tdlib;
 import org.thunderdog.challegram.telegram.TdlibUi;
 import org.thunderdog.challegram.tool.Drawables;
 import org.thunderdog.challegram.tool.Paints;
@@ -100,11 +101,16 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
     super(context, map, quoteLevel);
     this.map = map;
     setCaption(map.caption);
+    this.mapFile = newMapFile(context.tdlib(), map);
+  }
+
+  public static ImageFile newMapFile (Tdlib tdlib, TdApi.PageBlockMap map) {
+    ImageFile mapFile;
     switch (Settings.instance().getMapProviderType(true)) {
       case Settings.MAP_PROVIDER_GOOGLE: {
-        String url = U.getMapPreview(context.tdlib(), map.location.latitude, map.location.longitude, map.zoom, false, map.width, map.height, null);
-        this.mapFile = new ImageFileRemote(context.tdlib(), url, new TdApi.FileTypeThumbnail());
-        this.mapFile.setScaleType(ImageFile.CENTER_CROP);
+        String url = U.getMapPreview(tdlib, map.location.latitude, map.location.longitude, map.zoom, false, map.width, map.height, null);
+        mapFile = new ImageFileRemote(tdlib, url, new TdApi.FileTypeThumbnail());
+        mapFile.setScaleType(ImageFile.CENTER_CROP);
         break;
       }
       case Settings.MAP_PROVIDER_TELEGRAM:
@@ -125,11 +131,12 @@ public class PageBlockMedia extends PageBlock implements MediaWrapper.OnClickLis
         h /= scale;
 
         int zoom = Math.max(13, Math.min(20, map.zoom));
-        this.mapFile = new ImageFileRemote(context.tdlib(), new TdApi.GetMapThumbnailFile(map.location, zoom, w, h, scale, 0), "telegram_map_" + map.location.latitude + "," + map.location.longitude + (zoom != 16 ? "," + zoom : ""));
+        mapFile = new ImageFileRemote(tdlib, new TdApi.GetMapThumbnailFile(map.location, zoom, w, h, scale, 0), "telegram_map_" + map.location.latitude + "," + map.location.longitude + (zoom != 16 ? "," + zoom : ""));
         break;
       }
     }
-    this.mapFile.setScaleType(ImageFile.CENTER_CROP);
+    mapFile.setScaleType(ImageFile.CENTER_CROP);
+    return mapFile;
   }
 
   public PageBlockMedia (ViewController<?> context, TdApi.PageBlockAnimation animation, int quoteLevel) {

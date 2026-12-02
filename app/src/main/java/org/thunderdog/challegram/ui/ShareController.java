@@ -63,6 +63,7 @@ import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Background;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.InlineResult;
+import org.thunderdog.challegram.data.RichMessages;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.data.TGFoundChat;
 import org.thunderdog.challegram.mediaview.data.MediaItem;
@@ -815,7 +816,7 @@ public class ShareController extends TelegramViewController<ShareController.Args
           TdApi.FormattedText messageCaption = null;
           if (authorId != 0) {
             for (TdApi.Message message : args.messages) {
-              TdApi.FormattedText formattedCaption = Td.textOrCaption(message.content);
+              TdApi.FormattedText formattedCaption = RichMessages.textOrCaption(message.content);
               //noinspection UnsafeOptInUsageError
               if (Td.isEmpty(messageCaption)) {
                 messageCaption = formattedCaption;
@@ -3439,7 +3440,7 @@ public class ShareController extends TelegramViewController<ShareController.Args
               messageReplyIncluded = false;
               break;
             }
-            if (!Td.isEmpty(Td.textOrCaption(message.content))) {
+            if (!Td.isEmpty(RichMessages.textOrCaption(message.content))) {
               if (contentfulMediaMessageId != 0) {
                 messageReplyIncluded = false;
                 break;

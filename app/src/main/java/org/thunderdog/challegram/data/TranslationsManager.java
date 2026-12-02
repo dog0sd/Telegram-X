@@ -20,6 +20,7 @@ public final class TranslationsManager {
   private final OnChangeTranslatedStatus statusDelegate;
   private final OnChangeTranslatedResult resultDelegate;
   private final OnNewTranslatedError errorDelegate;
+  private OnChangeTranslatedRichResult richResultDelegate;
   private String currentTranslatedLanguage;
   private String lastTranslatedLanguage;
 
@@ -35,11 +36,20 @@ public final class TranslationsManager {
     void setTranslationResult (TdApi.FormattedText translationResult);
   }
 
+  public interface OnChangeTranslatedRichResult {
+    void setRichTranslationResult (@Nullable TdApi.RichMessage translationResult);
+  }
+
   public interface Translatable {
     @Nullable
     String getOriginalMessageLanguage ();
 
     TdApi.FormattedText getTextToTranslate ();
+
+    @Nullable
+    default TdApi.Function<TdApi.RichMessage> createRichTranslationRequest (String language) {
+      return null;
+    }
   }
 
   public TranslationsManager (Tdlib tdlib, Translatable message, OnChangeTranslatedStatus statusDelegate, OnChangeTranslatedResult resultDelegate, OnNewTranslatedError errorDelegate) {
@@ -48,6 +58,11 @@ public final class TranslationsManager {
     this.statusDelegate = statusDelegate;
     this.resultDelegate = resultDelegate;
     this.errorDelegate = errorDelegate;
+  }
+
+  public TranslationsManager setRichResultDelegate (OnChangeTranslatedRichResult richResultDelegate) {
+    this.richResultDelegate = richResultDelegate;
+    return this;
   }
 
   public void stopTranslation () {
@@ -75,6 +90,7 @@ public final class TranslationsManager {
   public void requestTranslation (String language) {
     currentTranslatedLanguage = language;
     if (language == null || StringUtils.equalsOrBothEmpty(language, message.getOriginalMessageLanguage())) {
+      dispatchRichResult(null);
       dispatchResult(TranslationCounterDrawable.TRANSLATE_STATUS_DEFAULT, null, true);
       currentTranslatedLanguage = null;
       return;
@@ -86,6 +102,12 @@ public final class TranslationsManager {
 
     TdApi.FormattedText textToTranslate = prepareTextToTranslate(message.getTextToTranslate());
     if (textToTranslate == null) return;
+
+    TdApi.Function<TdApi.RichMessage> richRequest = richResultDelegate != null ? message.createRichTranslationRequest(language) : null;
+    if (richRequest != null) {
+      requestRichTranslation(textToTranslate, language, richRequest);
+      return;
+    }
 
     TdApi.FormattedText cachedText = getCachedTextTranslation(textToTranslate.text, language);
     if (cachedText != null) {
@@ -112,6 +134,39 @@ public final class TranslationsManager {
     })));
   }
 
+  private void dispatchRichResult (@Nullable TdApi.RichMessage result) {
+    if (richResultDelegate != null) {
+      richResultDelegate.setRichTranslationResult(result);
+    }
+  }
+
+  private void requestRichTranslation (TdApi.FormattedText originalText, String language, TdApi.Function<TdApi.RichMessage> request) {
+    final String cacheKey = originalText.text;
+    TdApi.RichMessage cached = getCachedRichTranslation(cacheKey, language);
+    if (cached != null) {
+      dispatchRichResult(cached);
+      dispatchResult(TranslationCounterDrawable.TRANSLATE_STATUS_SUCCESS, RichMessages.fullText(cached), true);
+      return;
+    }
+
+    dispatchStatus(TranslationCounterDrawable.TRANSLATE_STATUS_LOADING, true);
+    tdlib.client().send(request, object -> tdlib.ui().post(() -> {
+      if (object instanceof TdApi.RichMessage) {
+        TdApi.RichMessage translated = (TdApi.RichMessage) object;
+        saveCachedRichTranslation(cacheKey, language, translated);
+        if (StringUtils.equalsOrBothEmpty(currentTranslatedLanguage, language)) {
+          dispatchRichResult(translated);
+          dispatchResult(TranslationCounterDrawable.TRANSLATE_STATUS_SUCCESS, RichMessages.fullText(translated), true);
+        }
+      } else if (StringUtils.equalsOrBothEmpty(currentTranslatedLanguage, language)) {
+        dispatchStatus(TranslationCounterDrawable.TRANSLATE_STATUS_ERROR, true);
+        if (object instanceof TdApi.Error) {
+          errorDelegate.onError(TD.toErrorString(object));
+        }
+      }
+    }));
+  }
+
   public String getCurrentTranslatedLanguage () {
     return currentTranslatedLanguage;
   }
@@ -126,6 +181,22 @@ public final class TranslationsManager {
 
 
 
+
+  private final HashMap<String, HashMap<String, TdApi.RichMessage>> richTranslationsCache = new HashMap<>();
+
+  private @Nullable TdApi.RichMessage getCachedRichTranslation (String text, String language) {
+    HashMap<String, TdApi.RichMessage> byLanguage = richTranslationsCache.get(text);
+    return byLanguage != null ? byLanguage.get(language) : null;
+  }
+
+  private void saveCachedRichTranslation (String text, String language, TdApi.RichMessage translated) {
+    HashMap<String, TdApi.RichMessage> byLanguage = richTranslationsCache.get(text);
+    if (byLanguage == null) {
+      byLanguage = new HashMap<>();
+      richTranslationsCache.put(text, byLanguage);
+    }
+    byLanguage.put(language, translated);
+  }
 
   private final HashMap<String, TranslatedCachedValue> mTranslationsCache2 = new HashMap<>();
 

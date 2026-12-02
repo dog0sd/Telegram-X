@@ -461,11 +461,17 @@ public class FormattedText {
       }
       case TdApi.RichTextCustomEmoji.CONSTRUCTOR: {
         TdApi.RichTextCustomEmoji customEmoji = (TdApi.RichTextCustomEmoji) in;
-        TextEntityCustom custom = new TextEntityCustom(context, context.tdlib(), "", offset[0], offset[0], flags, linkCached ? new TdlibUi.UrlOpenParameters(openParameters).forceInstantView() : openParameters)
+        String alternativeText = StringUtils.isEmpty(customEmoji.alternativeText) ? "\uFFFC" : customEmoji.alternativeText;
+        int start = offset[0];
+        out.append(alternativeText);
+        offset[0] += alternativeText.length();
+        TextEntityCustom custom = new TextEntityCustom(context, context.tdlib(), alternativeText, start, offset[0], flags, linkCached ? new TdlibUi.UrlOpenParameters(openParameters).forceInstantView() : openParameters)
           .setReferenceAnchorName(referenceAnchorName).setCopyLink(copyLink)
           .setEmoji(customEmoji);
         if (linkType != TextEntityCustom.LINK_TYPE_NONE) {
           custom.setLink(linkOffset, linkLength, linkType, link, linkCached);
+          custom.setButton(inlineButton);
+          linkLength[0] += alternativeText.length();
         }
         entities.add(custom);
         break;
@@ -488,8 +494,12 @@ public class FormattedText {
       }
       case TdApi.RichTextDiff.CONSTRUCTOR: {
         TdApi.RichTextDiff textDiff = (TdApi.RichTextDiff) in;
-        // TODO textDiff.oldText
-        parseRichText(context, textDiff.text, out, entities, offset, flags, linkOffset, linkLength, linkType, link, linkCached, referenceAnchorName, copyLink, openParameters);
+        final boolean hasOldText = !Td.isEmpty(textDiff.oldText);
+        if (hasOldText) {
+          parseRichText(context, textDiff.oldText, out, entities, offset, flags | TextEntityCustom.FLAG_STRIKETHROUGH | TextEntityCustom.FLAG_DIFF_OLD, linkOffset, linkLength, linkType, link, linkCached, referenceAnchorName, copyLink, openParameters);
+          parseRichText(context, new TdApi.RichTextPlain(" "), out, entities, offset, flags, linkOffset, linkLength, linkType, link, linkCached, referenceAnchorName, copyLink, openParameters);
+        }
+        parseRichText(context, textDiff.text, out, entities, offset, hasOldText ? flags | TextEntityCustom.FLAG_DIFF_NEW : flags, linkOffset, linkLength, linkType, link, linkCached, referenceAnchorName, copyLink, openParameters);
         break;
       }
       case TdApi.RichTextIcon.CONSTRUCTOR: {
@@ -548,7 +558,16 @@ public class FormattedText {
         break;
       }
       case TdApi.RichTextSpoiler.CONSTRUCTOR: {
+        final int firstEntityIndex = entities.size();
+        final int spoilerOffset = offset[0];
         parseRichText(context, ((TdApi.RichTextSpoiler) in).text, out, entities, offset, flags | TextEntityCustom.FLAG_SPOILER, linkOffset, linkLength, linkType, link, linkCached, referenceAnchorName, copyLink, openParameters);
+        final TdApi.TextEntity spoilerEntity = new TdApi.TextEntity(spoilerOffset, offset[0] - spoilerOffset, new TdApi.TextEntityTypeSpoiler());
+        for (int i = firstEntityIndex; i < entities.size(); i++) {
+          final TextEntityCustom entity = entities.get(i);
+          if (entity.getSpoiler() == null) {
+            entity.setSpoiler(spoilerEntity);
+          }
+        }
         break;
       }
       case TdApi.RichTextPhoneNumber.CONSTRUCTOR: {
@@ -613,7 +632,7 @@ public class FormattedText {
       }
       case TdApi.RichTextReferenceLink.CONSTRUCTOR: {
         TdApi.RichTextReferenceLink reference = (TdApi.RichTextReferenceLink) in;
-        parseRichText(context, reference.text, out, entities, offset, flags | TextEntityCustom.FLAG_CLICKABLE, linkOffset, new int[1], TextEntityCustom.LINK_TYPE_REFERENCE, null, false, reference.referenceName, reference.url, openParameters);
+        parseRichText(context, reference.text, out, entities, offset, flags | TextEntityCustom.FLAG_CLICKABLE, linkOffset, new int[1], TextEntityCustom.LINK_TYPE_REFERENCE, reference.url, false, reference.referenceName, reference.url, openParameters);
         break;
       }
       case TdApi.RichTexts.CONSTRUCTOR: {

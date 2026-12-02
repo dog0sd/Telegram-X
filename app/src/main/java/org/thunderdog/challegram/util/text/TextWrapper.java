@@ -15,6 +15,8 @@
 package org.thunderdog.challegram.util.text;
 
 import android.graphics.Canvas;
+import android.graphics.Paint;
+import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
 
@@ -345,6 +347,28 @@ public class TextWrapper implements ListAnimator.Measurable, Destroyable, Text.T
   public int getLineCount () {
     final Text text = getCurrent();
     return text == null ? 0 : text.getLineCount();
+  }
+
+  public int getLineHeight (int index) {
+    final Text text = getCurrent();
+    return text == null ? 0 : text.getLineHeight(index);
+  }
+
+  public int findSelectionPart (float x, float y) {
+    final Text text = getCurrent();
+    return text == null ? -1 : text.findSelectionPart((int) x, (int) y);
+  }
+
+  public int getSelectionOffset (int partIndex, float x) {
+    final Text text = getCurrent();
+    return text == null ? -1 : text.getSelectionOffset(partIndex, (int) x);
+  }
+
+  public void drawSelection (Canvas c, int startX, int endX, int endXBottomPadding, int startY, int selStart, int selEnd, Paint paint, @Nullable RectF outEndRect) {
+    final Text text = getCurrent();
+    if (text != null) {
+      text.drawSelection(c, startX, endX, endXBottomPadding, startY, selStart, selEnd, paint, outEndRect);
+    }
   }
 
   public String getText () {

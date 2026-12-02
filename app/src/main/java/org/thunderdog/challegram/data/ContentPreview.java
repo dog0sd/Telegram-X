@@ -241,7 +241,7 @@ public class ContentPreview {
     @TdApi.MessageContent.Constructors int type = message.content.getConstructor();
     TdApi.FormattedText formattedText;
     if (allowContent) {
-      formattedText = Td.textOrCaption(message.content);
+      formattedText = RichMessages.previewTextOrCaption(message.content);
       if (message.isOutgoing) {
         TdApi.FormattedText pendingText = tdlib.getPendingFormattedText(message.chatId, message.id);
         if (pendingText != null) {
@@ -284,11 +284,10 @@ public class ContentPreview {
         }
         break;
       }
-      case TdApi.MessageRichMessage.CONSTRUCTOR: {
-        TdApi.MessageRichMessage richMessage = (TdApi.MessageRichMessage) message.content;
-        // TODO rich message text representation
+      case TdApi.MessageRichMessage.CONSTRUCTOR:
+        alternativeText = Lang.getString(R.string.Message);
+        alternativeTextTranslatable = true;
         break;
-      }
       case TdApi.MessageAnimatedEmoji.CONSTRUCTOR: {
         TdApi.MessageAnimatedEmoji animatedEmoji = (TdApi.MessageAnimatedEmoji) message.content;
         alternativeText = animatedEmoji.emoji;
@@ -1306,6 +1305,7 @@ public class ContentPreview {
       case TdApi.MessageText.CONSTRUCTOR:
         return new ContentPreview(arg1 == ARG_TRUE ? EMOJI_LINK : null, R.string.YouHaveNewMessage, formattedArgument, argumentTranslatable);
       case TdApi.MessageAnimatedEmoji.CONSTRUCTOR:
+      case TdApi.MessageRichMessage.CONSTRUCTOR:
         return new ContentPreview(null, R.string.YouHaveNewMessage, formattedArgument, argumentTranslatable);
       case TdApi.MessagePhoto.CONSTRUCTOR:
         return new ContentPreview(EMOJI_PHOTO, R.string.ChatContentPhoto, formattedArgument, argumentTranslatable);
@@ -1657,7 +1657,6 @@ public class ContentPreview {
       case TdApi.MessageBotInvite.CONSTRUCTOR:
       case TdApi.MessagePollOptionAdded.CONSTRUCTOR:
       case TdApi.MessagePollOptionDeleted.CONSTRUCTOR:
-      case TdApi.MessageRichMessage.CONSTRUCTOR:
       case TdApi.MessageChatAddedToCommunity.CONSTRUCTOR:
       case TdApi.MessageChatRemovedFromCommunity.CONSTRUCTOR:
       case TdApi.MessageTonConnectRequest.CONSTRUCTOR:
