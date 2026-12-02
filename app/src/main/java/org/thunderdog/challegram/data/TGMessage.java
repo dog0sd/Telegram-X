@@ -5882,6 +5882,10 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     return false;
   }
 
+  public @Nullable SpeechRecognition getSpeechRecognition () {
+    return null;
+  }
+
   public void autoDownloadContent (TdApi.ChatType type) {
     // Override in children
   }

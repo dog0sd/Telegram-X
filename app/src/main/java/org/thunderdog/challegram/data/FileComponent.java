@@ -29,6 +29,7 @@ import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.BuildConfig;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.U;
+import org.thunderdog.challegram.component.chat.TranscribeButton;
 import org.thunderdog.challegram.component.chat.Waveform;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
@@ -234,7 +235,27 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
 
   // VOICE
 
+  private static final float TRANSCRIBE_BUTTON_SPACING = 8f;
+
   private float unreadFactor;
+  private @Nullable SpeechRecognition speechRecognition;
+  private @Nullable Runnable onLayoutChanged;
+
+  public void setOnLayoutChanged (@Nullable Runnable onLayoutChanged) {
+    this.onLayoutChanged = onLayoutChanged;
+  }
+
+  public @Nullable SpeechRecognition getSpeechRecognition () {
+    return speechRecognition;
+  }
+
+  private boolean needTranscribeButton () {
+    return waveform != null && speechRecognition != null && speechRecognition.isAvailable();
+  }
+
+  private int getTranscribeButtonWidth () {
+    return needTranscribeButton() ? TranscribeButton.getWidth() + Screen.dp(TRANSCRIBE_BUTTON_SPACING) : 0;
+  }
 
   public FileComponent (@NonNull TGMessage context, @NonNull TdApi.Message message, @NonNull TdApi.VoiceNote voice, TdApi.Message playPauseFile, TGPlayerController.PlayListBuilder playListBuilder) {
     this.context = context;
@@ -258,6 +279,26 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
     if (this.viewProvider != null) {
       this.progress.setViewProvider(viewProvider);
     }
+
+    final boolean isUpdate = speechRecognition != null;
+    if (speechRecognition == null) {
+      speechRecognition = new SpeechRecognition(context, message, new SpeechRecognition.Callback() {
+        @Override
+        public void onTranscriptionLayoutChanged () {
+          if (onLayoutChanged != null) {
+            onLayoutChanged.run();
+          } else {
+            context.invalidate();
+          }
+        }
+
+        @Override
+        public void invalidateTranscribeButton () {
+          context.invalidate();
+        }
+      });
+    }
+    speechRecognition.setResult(voice.speechRecognitionResult, voice.duration, isUpdate && context.needAnimateChanges());
 
     if (TD.isSelfDestructTypeImmediately(message)) {
       this.progress.setDownloadedIconRes(R.drawable.baseline_hot_once_24);
@@ -358,7 +399,10 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
       buildTitles(maxWidth - (getPreviewSize() + getPreviewOffset()));
     }
     if (waveform != null) {
-      waveform.layout(Math.min(Screen.dp(420f), Math.min(TGMessage.getEstimatedContentMaxWidth(), maxWidth) - Screen.dp(FileProgressComponent.DEFAULT_FILE_RADIUS) * 2 - getPreviewOffset() - (int) sizeWidth - Screen.dp(12f)));
+      waveform.layout(Math.min(Screen.dp(420f), Math.min(TGMessage.getEstimatedContentMaxWidth(), maxWidth) - Screen.dp(FileProgressComponent.DEFAULT_FILE_RADIUS) * 2 - getPreviewOffset() - (int) sizeWidth - Screen.dp(12f) - getTranscribeButtonWidth()));
+    }
+    if (speechRecognition != null) {
+      speechRecognition.buildLayout(maxWidth);
     }
   }
 
@@ -525,7 +569,10 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
   public int getWidth () {
     int contentWidth = getPreviewSize() + getPreviewOffset();
     if (waveform != null) {
-      contentWidth += waveform.getWidth() + sizeWidth + Screen.dp(12f);
+      contentWidth += waveform.getWidth() + sizeWidth + Screen.dp(12f) + getTranscribeButtonWidth();
+      if (speechRecognition != null && speechRecognition.hasContent()) {
+        contentWidth = Math.max(contentWidth, speechRecognition.getTextWidth());
+      }
     } else {
       contentWidth += Math.max(getTitleWidth(), sizeWidth) + Screen.dp(6f);
     }
@@ -533,7 +580,11 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
   }
 
   public int getHeight () {
-    return getDocHeight();
+    return getDocHeight() + (speechRecognition != null ? speechRecognition.getTextHeight() : 0);
+  }
+
+  public float getAnimatedHeight () {
+    return getDocHeight() + (speechRecognition != null ? speechRecognition.getAnimatedTextHeight() : 0);
   }
 
   private boolean loadCaught;
@@ -560,6 +611,9 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
     int startX = lastStartX;
     int startY = lastStartY;
 
+    if (needTranscribeButton() && speechRecognition.onTouchEvent(view, event)) {
+      return true;
+    }
     if (progress.onTouchEvent(view, event)) {
       return true;
     }
@@ -650,6 +704,9 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
 
   public void clearTouch () {
     loadCaught = false;
+    if (speechRecognition != null) {
+      speechRecognition.clearTouch();
+    }
   }
 
   // private static final boolean USE_ROUND_SMOOTHING = false;
@@ -771,9 +828,23 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
         // c.drawCircle(x, y, outerRadius * unreadFactor, Paints.fillingPaint(context.getContentReplaceColor()));
         c.drawCircle(x, y, innerRadius * unreadFactor, Paints.fillingPaint(ColorUtils.alphaColor(unreadFactor, Theme.getColor(align ? ColorId.bubbleOut_waveformActive : ColorId.waveformActive))));
       }
+      int textX = startX + previewSize + getPreviewOffset() + waveform.getWidth() + Screen.dp(12f);
       if (trimmedSubtitle != null) {
-        int textX = startX + previewSize + getPreviewOffset() + waveform.getWidth() + Screen.dp(12f);
         trimmedSubtitle.draw(c, textX, textX + trimmedSubtitle.getWidth(), 0, startY + Screen.dp(18f), null, alpha);
+      }
+      if (needTranscribeButton()) {
+        float buttonLeft = textX + sizeWidth + Screen.dp(TRANSCRIBE_BUTTON_SPACING);
+        float buttonTop = cy - TranscribeButton.getHeight() / 2f;
+        speechRecognition.drawButton(view, c, buttonLeft, buttonTop,
+          Theme.getColor(align ? ColorId.bubbleOut_waveformInactive : ColorId.waveformInactive),
+          Theme.getColor(align ? ColorId.bubbleOut_waveformActive : ColorId.waveformActive),
+          alpha
+        );
+      }
+      if (speechRecognition != null) {
+        final int activeColor = Theme.getColor(align ? ColorId.bubbleOut_waveformActive : ColorId.waveformActive);
+        speechRecognition.drawText(c, startX, startX + getWidth(), startY + getDocHeight(), activeColor, alpha);
+        speechRecognition.drawDrip(c, waveform, waveformLeft, cy, startY + getDocHeight() + Screen.dp(8f + 5f), activeColor, alpha);
       }
     }
   }
@@ -791,6 +862,9 @@ public class FileComponent extends BaseComponent implements FileProgressComponen
   }
 
   public int getLastLineWidth () {
+    if (waveform != null && speechRecognition != null && speechRecognition.hasContent()) {
+      return speechRecognition.getLastLineWidth();
+    }
     return waveform != null ? TGMessage.BOTTOM_LINE_KEEP_WIDTH : (int) sizeWidth + getPreviewSize() + getPreviewOffset();
   }
 

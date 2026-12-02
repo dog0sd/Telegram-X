@@ -7893,14 +7893,16 @@ public class TdlibUi extends Handler {
     PremiumFeature.STICKER,
     PremiumFeature.RESTRICT_VOICE_AND_VIDEO_MESSAGES,
     PremiumFeature.CUSTOM_EMOJI,
-    PremiumFeature.NEW_CHATS_PRIVACY
+    PremiumFeature.NEW_CHATS_PRIVACY,
+    PremiumFeature.SPEECH_RECOGNITION
   })
   public @interface PremiumFeature {
     int
       STICKER = 1,
       RESTRICT_VOICE_AND_VIDEO_MESSAGES = 2,
       CUSTOM_EMOJI = 3,
-      NEW_CHATS_PRIVACY = 4;
+      NEW_CHATS_PRIVACY = 4,
+      SPEECH_RECOGNITION = 5;
   }
 
   @Retention(RetentionPolicy.SOURCE)
@@ -7936,6 +7938,9 @@ public class TdlibUi extends Handler {
         break;
       case PremiumFeature.NEW_CHATS_PRIVACY:
         stringRes = R.string.PremiumRequiredNewChats;
+        break;
+      case PremiumFeature.SPEECH_RECOGNITION:
+        stringRes = R.string.PremiumRequiredTranscription;
         break;
       default:
         throw new IllegalStateException();

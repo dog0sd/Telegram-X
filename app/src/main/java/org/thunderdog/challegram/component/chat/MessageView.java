@@ -34,6 +34,7 @@ import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.data.ContentPreview;
+import org.thunderdog.challegram.data.SpeechRecognition;
 import org.thunderdog.challegram.data.TD;
 import org.thunderdog.challegram.data.TGMessage;
 import org.thunderdog.challegram.data.TGMessageBotInfo;
@@ -898,6 +899,20 @@ public class MessageView extends SparseDrawableView implements Destroyable, Draw
         strings.append(R.string.Copy);
       }
       icons.append(R.drawable.baseline_content_copy_24);
+    }
+
+    SpeechRecognition speechRecognition = !isMore ? msg.getSpeechRecognition() : null;
+    if (speechRecognition != null && speechRecognition.getRecognizedText() != null) {
+      if (msg.canBeSaved()) {
+        ids.append(R.id.btn_messageCopyTranscription);
+        strings.append(R.string.TranscriptionCopy);
+        icons.append(R.drawable.baseline_content_copy_24);
+      }
+      if (speechRecognition.canBeRated()) {
+        ids.append(R.id.btn_messageRateTranscription);
+        strings.append(R.string.TranscriptionRate);
+        icons.append(R.drawable.baseline_thumb_up_24);
+      }
     }
 
     if (!isMore && msg.isTranslated()) {

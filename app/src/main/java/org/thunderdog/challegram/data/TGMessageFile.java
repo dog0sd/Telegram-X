@@ -17,6 +17,7 @@ package org.thunderdog.challegram.data;
 import android.graphics.Canvas;
 import android.graphics.Paint;
 import android.graphics.Path;
+import android.os.SystemClock;
 import android.graphics.RectF;
 import android.view.MotionEvent;
 import android.view.View;
@@ -257,13 +258,20 @@ public class TGMessageFile extends TGMessage {
     }
   }
   private final List<CaptionedFile> filesList = new ArrayList<>();
+  private static final long FILES_ANIMATION_DURATION = 200L;
+  private long keepTopUntil;
   private final ListAnimator<CaptionedFile> files = new ListAnimator<>(animator -> {
-    if (rebuildContentDimensions()) {
+    final int oldHeight = getHeight();
+    final boolean changed = rebuildContentDimensions();
+    if (oldHeight != getHeight() && SystemClock.uptimeMillis() < keepTopUntil) {
+      manager.keepMessageTop(getChatId(), getId(), oldHeight, getHeight());
+    }
+    if (changed) {
       requestLayout();
     } else {
       invalidate();
     }
-  }, AnimatorUtils.DECELERATE_INTERPOLATOR, 200l);
+  }, AnimatorUtils.DECELERATE_INTERPOLATOR, FILES_ANIMATION_DURATION);
 
   @NonNull
   private CaptionedFile newFile (TGMessage context, TdApi.Message message) {
@@ -303,7 +311,26 @@ public class TGMessageFile extends TGMessage {
       component.setDisallowBoundTouch();
     }
     component.setViewProvider(context.currentViews);
+    component.setOnLayoutChanged(this::onComponentLayoutChanged);
     return new CaptionedFile(message, component, caption);
+  }
+
+  private void onComponentLayoutChanged () {
+    keepTopUntil = SystemClock.uptimeMillis() + FILES_ANIMATION_DURATION * 2;
+    files.measure(needAnimateChanges());
+    invalidate();
+  }
+
+  @Nullable
+  @Override
+  public SpeechRecognition getSpeechRecognition () {
+    for (CaptionedFile file : filesList) {
+      SpeechRecognition speechRecognition = file.component.getSpeechRecognition();
+      if (speechRecognition != null) {
+        return speechRecognition;
+      }
+    }
+    return null;
   }
 
   protected TGMessageFile (MessagesManager context, TdApi.Message msg) {
@@ -490,6 +517,7 @@ public class TGMessageFile extends TGMessage {
     }
 
     if (newComponent != null) {
+      newComponent.setOnLayoutChanged(this::onComponentLayoutChanged);
       file.component.performDestroy();
       file.component = newComponent;
       component = newComponent;
@@ -625,7 +653,7 @@ public class TGMessageFile extends TGMessage {
         caption.item.setCodeBlockEnd(useBubbles() ?
           getActualRightContentEdge() - getBubblePaddingRight() :
           Text.NO_CODE_BLOCK_END);
-        caption.item.draw(c, startX, right, 0, contentStartY + entry.item.component.getHeight() + Screen.dp(TEXT_MARGIN), null, entry.getVisibility() * caption.getVisibility() * alpha, view.getTextMediaReceiver());
+        caption.item.draw(c, startX, right, 0, contentStartY + Math.round(entry.item.component.getAnimatedHeight()) + Screen.dp(TEXT_MARGIN), null, entry.getVisibility() * caption.getVisibility() * alpha, view.getTextMediaReceiver());
       }
     }
     if (clip) {
