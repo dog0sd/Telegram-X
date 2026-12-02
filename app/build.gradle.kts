@@ -443,6 +443,8 @@ android {
     buildConfigString("PROJECT_NAME", config.applicationName)
     buildConfigString("SAFETYNET_API_KEY", config.safetyNetToken)
 
+    manifestPlaceholders["mapsApiKey"] = config.mapsApiKey.orEmpty()
+
     buildConfigString("DOWNLOAD_URL", config.appDownloadUrl)
     buildConfigString("GOOGLE_PLAY_URL", config.googlePlayUrl)
     buildConfigString("GALAXY_STORE_URL", config.galaxyStoreUrl)

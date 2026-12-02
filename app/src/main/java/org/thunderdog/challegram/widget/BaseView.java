@@ -332,7 +332,7 @@ public class BaseView extends SparseDrawableView implements ClickHelper.Delegate
                 }
               });
             } else {
-              openChatPreviewAsync(chatList, chat, null, null, filter, x, y);
+              openChatPreviewAsync(chatList, chat, null, previewTopicId, filter, x, y);
             }
             return false;
           }
@@ -414,6 +414,13 @@ public class BaseView extends SparseDrawableView implements ClickHelper.Delegate
 
   public final void clearPreviewChat () {
     setPreviewChatId(null, 0, null);
+    previewTopicId = null;
+  }
+
+  private @Nullable TdApi.MessageTopic previewTopicId;
+
+  public final void setPreviewTopicId (@Nullable TdApi.MessageTopic topicId) {
+    this.previewTopicId = topicId;
   }
 
   public final void setPreviewChatId (TdApi.ChatList chatList, long chatId, TdApi.Message[] threadMessages, MessageId highlightMessageId, TdApi.SearchMessagesFilter filter) {

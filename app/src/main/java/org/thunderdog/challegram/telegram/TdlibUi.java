@@ -70,6 +70,7 @@ import org.thunderdog.challegram.data.TGBotStart;
 import org.thunderdog.challegram.data.TGMessage;
 import org.thunderdog.challegram.data.TGSwitchInline;
 import org.thunderdog.challegram.data.ThreadInfo;
+import org.thunderdog.challegram.data.TopicNotifications;
 import org.thunderdog.challegram.mediaview.MediaViewController;
 import org.thunderdog.challegram.navigation.HeaderView;
 import org.thunderdog.challegram.navigation.NavigationController;
@@ -107,6 +108,8 @@ import org.thunderdog.challegram.ui.EditRightsController;
 import org.thunderdog.challegram.ui.EditUsernameController;
 import org.thunderdog.challegram.ui.InstantViewController;
 import org.thunderdog.challegram.ui.ListItem;
+import org.thunderdog.challegram.ui.TopicNotificationsController;
+import org.thunderdog.challegram.ui.ForumTopicsController;
 import org.thunderdog.challegram.ui.MainController;
 import org.thunderdog.challegram.ui.MapController;
 import org.thunderdog.challegram.ui.MapControllerFactory;
@@ -1163,6 +1166,77 @@ public class TdlibUi extends Handler {
     });
   }
 
+  public void toggleTopicMute (final ViewController<?> context, final long chatId, final int forumTopicId) {
+    withForumTopic(context, chatId, forumTopicId, topic -> {
+      if (tdlib.isForumTopicMuted(chatId, topic)) {
+        TopicNotifications.setMuteFor(tdlib, chatId, forumTopicId, MUTE_ENABLE, null);
+      } else {
+        showTopicMuteOptions(context, chatId, forumTopicId, topic.notificationSettings, null);
+      }
+    });
+  }
+
+  public void showTopicMuteOptions (final ViewController<?> context, final long chatId, final int forumTopicId, @Nullable Runnable after) {
+    withForumTopic(context, chatId, forumTopicId, topic -> showTopicMuteOptions(context, chatId, forumTopicId, topic.notificationSettings, after));
+  }
+
+  private void withForumTopic (final ViewController<?> context, final long chatId, final int forumTopicId, final RunnableData<TdApi.ForumTopic> callback) {
+    final TdApi.ForumTopic topic = tdlib.forumTopic(chatId, new TdApi.MessageTopicForum(forumTopicId));
+    if (topic != null) {
+      callback.runWithData(topic);
+      return;
+    }
+    tdlib.topics().requestTopic(new TdlibForumTopicManager.Key(chatId, forumTopicId), (loadedTopic, error) -> {
+      if (error != null) {
+        UI.showError(error);
+      } else {
+        context.runOnUiThreadOptional(() -> callback.runWithData(loadedTopic));
+      }
+    });
+  }
+
+  private void showTopicMuteOptions (final ViewController<?> context, final long chatId, final int forumTopicId, final TdApi.ChatNotificationSettings settings, @Nullable Runnable after) {
+    final int capacity = 5;
+    final StringList strings = new StringList(capacity);
+    final IntList icons = new IntList(capacity);
+    final IntList ids = new IntList(capacity);
+    final int inheritedMuteFor = TopicNotifications.inheritedMuteFor(tdlib, chatId);
+    final boolean inheritedMuted = inheritedMuteFor > 0;
+    final String overrideInfo = Lang.getString(R.string.NotificationsEnableOverride, Lang.lowercase(getValueForSettings(inheritedMuteFor)));
+    String info;
+    if (settings.useDefaultMuteFor) {
+      if (inheritedMuted) {
+        fillMuteOptions(ids, icons, strings, null, true, false, false, true, false, null, false);
+        info = overrideInfo;
+      } else {
+        fillMuteOptions(ids, icons, strings, null, false, true, true, true, false, null, false);
+        info = null;
+      }
+    } else if (settings.muteFor > 0) {
+      fillMuteOptions(ids, icons, strings, null, true, false, !inheritedMuted, true, false, null, false);
+      info = inheritedMuted ? overrideInfo : null;
+    } else if (inheritedMuted) {
+      fillMuteOptions(ids, icons, strings, null, false, !TD.isMutedForever(inheritedMuteFor), true, true, false, getValueForSettings(inheritedMuteFor, true), false);
+      info = Lang.getString(R.string.NotificationsDefaultInfo);
+    } else {
+      fillMuteOptions(ids, icons, strings, null, true, true, true, true, true, null, false);
+      info = Lang.getString(R.string.NotificationsDefaultInfo);
+    }
+    context.showOptions(info, ids.get(), strings.get(), null, icons.get(), (itemView, id) -> {
+      if (id == R.id.btn_menu_customize) {
+        TopicNotificationsController controller = new TopicNotificationsController(context.context(), tdlib);
+        controller.setArguments(new TopicNotificationsController.Args(chatId, forumTopicId));
+        context.navigateTo(controller);
+        U.run(after);
+      } else if (id == R.id.btn_menu_resetToDefault) {
+        TopicNotifications.resetMuteFor(tdlib, chatId, forumTopicId, after);
+      } else {
+        TopicNotifications.setMuteFor(tdlib, chatId, forumTopicId, getMuteDurationForId(id), after);
+      }
+      return true;
+    });
+  }
+
   public int getIconForSetting (@Nullable TdApi.Chat chat) {
     final int muteFor = tdlib.chatMuteFor(chat);
     return muteFor >= MUTE_MAX ? R.drawable.baseline_notifications_off_24 : muteFor > 0 ? R.drawable.baseline_notifications_paused_24 : R.drawable.baseline_notifications_24;
@@ -1780,12 +1854,14 @@ public class TdlibUi extends Handler {
   private static final int CHAT_OPTION_SCHEDULED_MESSAGES = 1 << 6;
   private static final int CHAT_OPTION_OPEN_PROFILE_IF_DUPLICATE = 1 << 7;
   private static final int CHAT_OPTION_OPEN_DIRECT_MESSAGES_CHAT = 1 << 8;
-  private static final int CHAT_OPTION_START_CALL = 1 << 9;
+  private static final int CHAT_OPTION_FORUM_TOPIC_RESOLVED = 1 << 9;
+  private static final int CHAT_OPTION_START_CALL = 1 << 10;
 
   public static class ChatOpenParameters {
     public int options;
     public RunnableLong after;
     public Runnable onDone;
+    public Runnable afterFocus;
     public Object shareItem;
 
     public boolean highlightSet;
@@ -1814,7 +1890,7 @@ public class TdlibUi extends Handler {
     }
 
     public boolean saveInstanceState (Bundle outState, String keyPrefix) {
-      if (after != null || onDone != null || shareItem != null)
+      if (after != null || onDone != null || afterFocus != null || shareItem != null)
         return false;
       if (options != 0)
         outState.putInt(keyPrefix + "cp_options", options);
@@ -1874,6 +1950,11 @@ public class TdlibUi extends Handler {
 
     public ChatOpenParameters chatList (TdApi.ChatList chatList) {
       this.chatList = chatList;
+      return this;
+    }
+
+    public ChatOpenParameters messageTopic (TdApi.MessageTopic messageTopicId) {
+      this.messageTopicId = messageTopicId;
       return this;
     }
 
@@ -1945,6 +2026,11 @@ public class TdlibUi extends Handler {
 
     public ChatOpenParameters onDone (Runnable onDone) {
       this.onDone = onDone;
+      return this;
+    }
+
+    public ChatOpenParameters afterFocus (Runnable afterFocus) {
+      this.afterFocus = afterFocus;
       return this;
     }
 
@@ -2087,9 +2173,11 @@ public class TdlibUi extends Handler {
       }
       tdlib.client().send(function, object -> {
         boolean error = true;
+        TdApi.Message foundMessage = null;
         switch (object.getConstructor()) {
           case TdApi.Message.CONSTRUCTOR: {
             error = false;
+            foundMessage = (TdApi.Message) object;
             break;
           }
           case TdApi.Messages.CONSTRUCTOR: {
@@ -2097,6 +2185,7 @@ public class TdlibUi extends Handler {
             for (TdApi.Message message : messages) {
               if (message != null) {
                 error = false;
+                foundMessage = message;
                 break;
               }
             }
@@ -2121,8 +2210,20 @@ public class TdlibUi extends Handler {
           }
         } else {
           params.options &= ~CHAT_OPTION_ENSURE_HIGHLIGHT_AVAILABILITY;
+          resolveForumTopic(params, foundMessage);
           openChat(context, chatFinal, params);
         }
+      });
+      return;
+    }
+
+    if (needResolveForumTopic(chatFinal, params)) {
+      tdlib.send(new TdApi.GetMessage(chatFinal.id, params.highlightMessageId.getMessageId()), (message, error) -> {
+        if (error != null) {
+          Log.e("Unable to resolve forum topic of message %d in chat %d: %s", params.highlightMessageId.getMessageId(), chatFinal.id, TD.toErrorString(error));
+        }
+        resolveForumTopic(params, message);
+        openChat(context, chatFinal, params);
       });
       return;
     }
@@ -2130,6 +2231,16 @@ public class TdlibUi extends Handler {
     if (!UI.inUiThread()) {
       tdlib.runOnUiThread(() -> openChat(context, chatFinal, params));
       return;
+    }
+
+    if (params != null && params.messageTopicId instanceof TdApi.MessageTopicForum forumTopic) {
+      TdlibForumTopicManager.Key topicKey = new TdlibForumTopicManager.Key(chatFinal.id, forumTopic.forumTopicId);
+      if (tdlib.topics().find(topicKey) == null) {
+        tdlib.topics().findOrRequest(topicKey, (entry, inPlace) ->
+          tdlib.runOnUiThread(() -> openChat(context, chatFinal, params))
+        );
+        return;
+      }
     }
 
     final TdApi.Chat chat = tdlib.syncChat(chatFinal);
@@ -2210,14 +2321,14 @@ public class TdlibUi extends Handler {
       highlightMode = params.highlightMode;
       highlightMessageId = params.highlightMessageId;
     } else {
-      highlightMode = MessagesManager.getAnchorHighlightMode(tdlib.id(), chat, messageThread);
-      highlightMessageId = MessagesManager.getAnchorMessageId(tdlib.id(), chat, messageThread, highlightMode);
+      highlightMode = MessagesManager.getAnchorHighlightMode(tdlib, tdlib.id(), chat, messageThread, messageTopicId);
+      highlightMessageId = MessagesManager.getAnchorMessageId(tdlib, tdlib.id(), chat, messageThread, messageTopicId, highlightMode);
     }
 
     final boolean isSelfChat = tdlib.isSelfChat(chat.id);
 
     boolean doneOpen = false;
-    if (context instanceof MessagesController && !((MessagesController) context).inPreviewMode() && ((MessagesController) context).compareChat(chat.id, messageThread, onlyScheduled)) {
+    if (context instanceof MessagesController && !((MessagesController) context).inPreviewMode() && ((MessagesController) context).compareChat(chat.id, messageThread, onlyScheduled) && matchesOpenTopic((MessagesController) context, messageThread, messageTopicId)) {
       boolean doneSomething = false;
       if (highlightMode == MessagesManager.HIGHLIGHT_MODE_NORMAL && highlightMessageId != null) {
         ((MessagesController) context).highlightMessage(highlightMessageId, urlOpenParameters);
@@ -2249,7 +2360,7 @@ public class TdlibUi extends Handler {
     }
     if (!doneOpen && highlightMode == MessagesManager.HIGHLIGHT_MODE_NORMAL && highlightMessageId != null) {
       ViewController<?> c = context.context().navigation().getCurrentStackItem();
-      if (c != null && c != context && c.tdlib() == context.tdlib() && c instanceof MessagesController && !((MessagesController) c).inPreviewMode() && ((MessagesController) c).compareChat(chat.id, messageThread, onlyScheduled)) {
+      if (c != null && c != context && c.tdlib() == context.tdlib() && c instanceof MessagesController && !((MessagesController) c).inPreviewMode() && ((MessagesController) c).compareChat(chat.id, messageThread, onlyScheduled) && matchesOpenTopic((MessagesController) c, messageThread, messageTopicId)) {
         ((MessagesController) c).highlightMessage(highlightMessageId, urlOpenParameters);
         doneOpen = true;
       }
@@ -2258,6 +2369,15 @@ public class TdlibUi extends Handler {
       if (after != null) {
         after.runWithLong(chat.id);
       }
+      if (params != null) {
+        params.onDone();
+      }
+      return;
+    }
+
+    if (messageThread == null && messageTopicId == null && !onlyScheduled && filter == null && shareItem == null && forceDraft == null && voiceChatInvitation == null &&
+      !(params != null && params.highlightSet && params.highlightMessageId != null) && (params == null || StringUtils.isEmpty(params.searchQuery)) && tdlib.isForum(chat.id)) {
+      openForumTopics(context, chat, navigation, after);
       if (params != null) {
         params.onDone();
       }
@@ -2294,6 +2414,9 @@ public class TdlibUi extends Handler {
     }
 
     controller.setShareItem(shareItem);
+    if (params != null && params.afterFocus != null) {
+      controller.addOneShotFocusListener(params.afterFocus);
+    }
     if (params != null && (params.options & CHAT_OPTION_PASSCODE_UNLOCKED) != 0) {
       controller.addOneShotFocusListener(() -> {
         ViewController<?> prevStackItem = controller.stackItemAt(controller.stackSize() - 2);
@@ -2354,6 +2477,46 @@ public class TdlibUi extends Handler {
     }
     if (params != null) {
       params.onDone();
+    }
+  }
+
+  private boolean needResolveForumTopic (@NonNull TdApi.Chat chat, @Nullable ChatOpenParameters params) {
+    return params != null && params.highlightSet && params.highlightMessageId != null &&
+      params.messageTopicId == null && params.threadInfo == null &&
+      (params.options & (CHAT_OPTION_FORUM_TOPIC_RESOLVED | CHAT_OPTION_SCHEDULED_MESSAGES)) == 0 &&
+      tdlib.isForum(chat.id);
+  }
+
+  private static void resolveForumTopic (@NonNull ChatOpenParameters params, @Nullable TdApi.Message message) {
+    params.options |= CHAT_OPTION_FORUM_TOPIC_RESOLVED;
+    if (message != null && params.messageTopicId == null && params.threadInfo == null && message.topicId instanceof TdApi.MessageTopicForum) {
+      params.messageTopicId = message.topicId;
+    }
+  }
+
+  private static boolean matchesOpenTopic (MessagesController controller, @Nullable ThreadInfo messageThread, @Nullable TdApi.MessageTopic messageTopicId) {
+    return messageThread != null || Td.equalsTo(messageTopicId, controller.getMessageTopicId());
+  }
+
+  private void openForumTopics (TdlibDelegate context, TdApi.Chat chat, NavigationController navigation, @Nullable RunnableLong after) {
+    if (context.context().isNavigationBusy()) {
+      return;
+    }
+    ForumTopicsController controller = new ForumTopicsController(context.context(), context.tdlib());
+    controller.setArguments(new ForumTopicsController.Args(chat.id));
+    controller.postOnAnimationReady(() -> {
+      if (after != null) {
+        after.runWithLong(chat.id);
+      }
+      context.tdlib().context().changePreferredAccountId(context.tdlib().id(), TdlibManager.SWITCH_REASON_CHAT_OPEN, null);
+    });
+    if (navigation.isEmpty()) {
+      navigation.initController(controller);
+      MainController main = new MainController(context.context(), context.tdlib());
+      main.getValue();
+      navigation.getStack().insert(main, 0);
+    } else {
+      navigation.navigateTo(controller);
     }
   }
 
@@ -2921,7 +3084,9 @@ public class TdlibUi extends Handler {
     if (messageLink.message != null) {
       // TODO support for album, media timestamp, etc
       MessageId messageId = new MessageId(messageLink.message.chatId, messageLink.message.id);
-      if (Td.messageThreadId(messageLink.topicId) != 0) {
+      if (messageLink.topicId instanceof TdApi.MessageTopicForum) {
+        openChat(context, messageLink.chatId, new ChatOpenParameters().keepStack().messageTopic(messageLink.topicId).highlightMessage(messageId).ensureHighlightAvailable().urlOpenParameters(openParameters));
+      } else if (Td.messageThreadId(messageLink.topicId) != 0) {
         // FIXME TDLib/Server: need GetMessageThread alternative that accepts (chatId, messageThreadId)
         context.tdlib().send(new TdApi.GetMessageThread(messageId.getChatId(), messageId.getMessageId()), (messageThreadInfo, error) -> {
           if (error != null) {
@@ -2953,11 +3118,14 @@ public class TdlibUi extends Handler {
           }
         });
       } else {
-        // TODO: properly handle messageLink.topicId
         openMessage(context, messageLink.chatId, messageId, openParameters);
       }
     } else {
       if (tdlib.chat(messageLink.chatId) != null) {
+        if (messageLink.topicId instanceof TdApi.MessageTopicForum) {
+          openChat(context, messageLink.chatId, new ChatOpenParameters().keepStack().messageTopic(messageLink.topicId).urlOpenParameters(openParameters));
+          return;
+        }
         UI.showToast(tdlib.isChannel(messageLink.chatId) ? R.string.PostNotFound : R.string.MessageNotFound, Toast.LENGTH_SHORT);
       }
       openChat(context, messageLink.chatId, new ChatOpenParameters().keepStack().urlOpenParameters(openParameters));

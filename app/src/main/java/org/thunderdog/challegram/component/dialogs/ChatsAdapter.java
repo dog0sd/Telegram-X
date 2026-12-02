@@ -443,6 +443,14 @@ public class ChatsAdapter extends RecyclerView.Adapter<ChatsViewHolder> {
     return -1;
   }
 
+  public int updateForumUnreadState (long chatId) {
+    int index = indexOfChat(chatId);
+    if (index != -1 && chats.get(index).updateForumUnreadState(chatId)) {
+      return getItemPositionByChatIndex(index);
+    }
+    return -1;
+  }
+
   public int updateChatUnreadMentionCount (long chatId, int unreadMentionCount) {
     int index = indexOfChat(chatId);
     if (index != -1 && chats.get(index).updateChatUnreadMentionCount(chatId, unreadMentionCount)) {

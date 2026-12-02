@@ -46,6 +46,7 @@ public class ContentPreview {
   public static final Emoji EMOJI_THEME = new Emoji("\uD83C\uDFA8", R.drawable.baseline_palette_16);
   public static final Emoji EMOJI_GROUP_INVITE = new Emoji("\uD83D\uDC65", R.drawable.baseline_group_add_16);
   public static final Emoji EMOJI_CHANNEL = new Emoji("\uD83D\uDCE2", R.drawable.baseline_bullhorn_16); // "\uD83D\uDCE3"
+  public static final Emoji EMOJI_TOPIC = new Emoji("\uD83D\uDCAC", R.drawable.baseline_forum_16); // "💬"
   public static final Emoji EMOJI_FILE = new Emoji("\uD83D\uDCCE", R.drawable.baseline_insert_drive_file_16);
   public static final Emoji EMOJI_AUDIO = new Emoji("\uD83C\uDFB5", R.drawable.baseline_music_note_16);
   public static final Emoji EMOJI_CONTACT = new Emoji("\uD83D\uDC64", R.drawable.baseline_person_16);
@@ -769,10 +770,6 @@ public class ContentPreview {
       case TdApi.MessageChatShared.CONSTRUCTOR:
       case TdApi.MessageSuggestProfilePhoto.CONSTRUCTOR:
       case TdApi.MessageSuggestBirthdate.CONSTRUCTOR:
-      case TdApi.MessageForumTopicCreated.CONSTRUCTOR:
-      case TdApi.MessageForumTopicEdited.CONSTRUCTOR:
-      case TdApi.MessageForumTopicIsClosedToggled.CONSTRUCTOR:
-      case TdApi.MessageForumTopicIsHiddenToggled.CONSTRUCTOR:
       case TdApi.MessagePassportDataSent.CONSTRUCTOR:
       case TdApi.MessageChatSetBackground.CONSTRUCTOR:
       case TdApi.MessageChecklist.CONSTRUCTOR:
@@ -798,6 +795,24 @@ public class ContentPreview {
       case TdApi.MessageTonConnectRequest.CONSTRUCTOR:
       case TdApi.MessageTonWalletTransfer.CONSTRUCTOR:
       case TdApi.MessageUnpaidMessagesAllowedByLink.CONSTRUCTOR:
+        break;
+
+      case TdApi.MessageForumTopicCreated.CONSTRUCTOR: {
+        TdApi.MessageForumTopicCreated forumTopicCreated = (TdApi.MessageForumTopicCreated) message.content;
+        alternativeText = forumTopicCreated.name;
+        break;
+      }
+      case TdApi.MessageForumTopicEdited.CONSTRUCTOR: {
+        TdApi.MessageForumTopicEdited forumTopicEdited = (TdApi.MessageForumTopicEdited) message.content;
+        alternativeText = forumTopicEdited.name;
+        arg1 = forumTopicEdited.editIconCustomEmojiId ? ARG_TRUE : ARG_NONE;
+        break;
+      }
+      case TdApi.MessageForumTopicIsClosedToggled.CONSTRUCTOR:
+        arg1 = ((TdApi.MessageForumTopicIsClosedToggled) message.content).isClosed ? ARG_TRUE : ARG_NONE;
+        break;
+      case TdApi.MessageForumTopicIsHiddenToggled.CONSTRUCTOR:
+        arg1 = ((TdApi.MessageForumTopicIsHiddenToggled) message.content).isHidden ? ARG_TRUE : ARG_NONE;
         break;
 
       // Bots only. Unused
@@ -1391,6 +1406,17 @@ public class ContentPreview {
           return new ContentPreview(EMOJI_CHANNEL, 0, Lang.getString(R.string.ActionChannelChangedTitleTo, Td.getText(formattedArgument)), true);
         else
           return new ContentPreview(EMOJI_GROUP, 0, Lang.getString(isOutgoing ? R.string.ChatContentGroupName_outgoing : R.string.ChatContentGroupName, Td.getText(formattedArgument)), true);
+      case TdApi.MessageForumTopicCreated.CONSTRUCTOR:
+        return new ContentPreview(EMOJI_TOPIC, 0, Lang.getString(isOutgoing ? R.string.ChatContentTopicCreate_outgoing : R.string.ChatContentTopicCreate, Td.getText(formattedArgument)), true);
+      case TdApi.MessageForumTopicEdited.CONSTRUCTOR:
+        if (!Td.isEmpty(formattedArgument))
+          return new ContentPreview(EMOJI_TOPIC, 0, Lang.getString(isOutgoing ? R.string.ChatContentTopicRename_outgoing : R.string.ChatContentTopicRename, Td.getText(formattedArgument)), true);
+        else
+          return new ContentPreview(EMOJI_TOPIC, isOutgoing ? R.string.ChatContentTopicEditIcon_outgoing : R.string.ChatContentTopicEditIcon);
+      case TdApi.MessageForumTopicIsClosedToggled.CONSTRUCTOR:
+        return new ContentPreview(EMOJI_TOPIC, arg1 == ARG_TRUE ? (isOutgoing ? R.string.ChatContentTopicClosed_outgoing : R.string.ChatContentTopicClosed) : (isOutgoing ? R.string.ChatContentTopicReopened_outgoing : R.string.ChatContentTopicReopened));
+      case TdApi.MessageForumTopicIsHiddenToggled.CONSTRUCTOR:
+        return new ContentPreview(EMOJI_TOPIC, arg1 == ARG_TRUE ? (isOutgoing ? R.string.ChatContentTopicHidden_outgoing : R.string.ChatContentTopicHidden) : (isOutgoing ? R.string.ChatContentTopicUnhidden_outgoing : R.string.ChatContentTopicUnhidden));
       case TdApi.MessageChatSetTheme.CONSTRUCTOR:
         if (StringUtils.isEmpty(formattedArgument.text)) {
           if (isOutgoing)
@@ -1621,10 +1647,6 @@ public class ContentPreview {
       case TdApi.MessageChatShared.CONSTRUCTOR:
       case TdApi.MessageSuggestProfilePhoto.CONSTRUCTOR:
       case TdApi.MessageSuggestBirthdate.CONSTRUCTOR:
-      case TdApi.MessageForumTopicCreated.CONSTRUCTOR:
-      case TdApi.MessageForumTopicEdited.CONSTRUCTOR:
-      case TdApi.MessageForumTopicIsClosedToggled.CONSTRUCTOR:
-      case TdApi.MessageForumTopicIsHiddenToggled.CONSTRUCTOR:
       case TdApi.MessagePassportDataSent.CONSTRUCTOR:
       case TdApi.MessageChatSetBackground.CONSTRUCTOR:
       case TdApi.MessagePremiumGiftCode.CONSTRUCTOR:

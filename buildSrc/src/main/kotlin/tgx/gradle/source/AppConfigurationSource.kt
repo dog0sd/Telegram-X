@@ -129,6 +129,8 @@ abstract class AppConfigurationSource : ValueSource<ApplicationConfig, AppConfig
         properties.getProperty("safetynet.api_key", "").takeIf {
           keystoreFilePath != null
         },
+      mapsApiKey =
+        properties.getProperty("maps.api_key", "").takeIf { it.isNotEmpty() },
       appDownloadUrl =
         getOrDefault(properties, "app.download_url", defaults),
       googlePlayUrl =

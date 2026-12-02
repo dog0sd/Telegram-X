@@ -1432,6 +1432,14 @@ public final class TGMessageService extends TGMessageServiceImpl {
               (msg.isOutgoing ? R.string.ActionGeneralTopicReopenedOut : R.string.ActionGeneralTopicReopened),
             new SenderArgument(sender)
           );
+        } else if (topicInfo.icon.customEmojiId == 0) {
+          return getText(
+            forumTopicIsClosedToggled.isClosed ?
+              (msg.isOutgoing ? R.string.ActionTopicClosedNoIconOut : R.string.ActionTopicClosedNoIcon) :
+              (msg.isOutgoing ? R.string.ActionTopicReopenedNoIconOut : R.string.ActionTopicReopenedNoIcon),
+            new BoldArgument(topicInfo.name),
+            new SenderArgument(sender)
+          );
         } else {
           return getText(
             forumTopicIsClosedToggled.isClosed ?

@@ -81,6 +81,7 @@ public abstract class TdlibDataManager<Key, Value extends TdApi.Object, Result e
     synchronized (dataLock) {
       contextId++;
       entries.clear();
+      onEntriesCleared();
       // TODO cancel all pending requests
     }
   }
@@ -91,6 +92,29 @@ public abstract class TdlibDataManager<Key, Value extends TdApi.Object, Result e
   public final Result find (Key key) {
     synchronized (dataLock) {
       return entries.get(key);
+    }
+  }
+
+  protected void onEntryStored (Result entry) { }
+
+  protected void onEntryRemoved (Result entry) { }
+
+  protected void onEntriesCleared () { }
+
+  protected final boolean removeEntry (Key key) {
+    synchronized (dataLock) {
+      Result entry = entries.remove(key);
+      if (entry != null) {
+        onEntryRemoved(entry);
+        return true;
+      }
+      return false;
+    }
+  }
+
+  protected final List<Result> entries () {
+    synchronized (dataLock) {
+      return new ArrayList<>(entries.values());
     }
   }
 
@@ -108,6 +132,7 @@ public abstract class TdlibDataManager<Key, Value extends TdApi.Object, Result e
         if (newValue != null) {
           Result newEntry = newEntry(key, newValue, null);
           entries.put(key, newEntry);
+          onEntryStored(newEntry);
           return true;
         }
       }
@@ -236,6 +261,15 @@ public abstract class TdlibDataManager<Key, Value extends TdApi.Object, Result e
   }
 
   @TdlibThread
+  public final void putData (@NonNull Key key, @NonNull Value value) {
+    int contextId;
+    synchronized (dataLock) {
+      contextId = this.contextId;
+    }
+    processData(contextId, key, value);
+  }
+
+  @TdlibThread
   protected final void processError (int contextId, @NonNull Key key, @NonNull TdApi.Error error) {
     processEntry(contextId, newEntry(key, null, error));
   }
@@ -247,6 +281,7 @@ public abstract class TdlibDataManager<Key, Value extends TdApi.Object, Result e
       if (this.contextId != contextId)
         return;
       entries.put(entry.key, entry);
+      onEntryStored(entry);
       watcherList = watchers.remove(entry.key);
     }
     ReferenceList<Watcher<Key, Value, Result>> referenceList = watcherReferences.removeAll(entry.key);

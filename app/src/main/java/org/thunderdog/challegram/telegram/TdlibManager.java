@@ -216,7 +216,7 @@ public class TdlibManager implements Iterable<TdlibAccount>, UI.StateListener {
       return;
     performSyncTask(context, extras.accountId, "reply", (tdlib, onDone) -> {
       TdApi.InputMessageReplyTo replyTo;
-      if (extras.needReply) {
+      if (extras.needReplyToMessage()) {
         long messageId = extras.messageIds[extras.messageIds.length - 1];
         if (extras.forceExternalReply) {
           replyTo = new TdApi.InputMessageReplyToExternalMessage(extras.chatId, messageId, null, 0, "");
@@ -226,7 +226,7 @@ public class TdlibManager implements Iterable<TdlibAccount>, UI.StateListener {
       } else {
         replyTo = null;
       }
-      tdlib.sendMessage(extras.chatId, extras.topicId, replyTo, Td.newSendOptions(), new TdApi.InputMessageText(new TdApi.FormattedText(text.toString(), null), null, false), sendingMessage -> {
+      tdlib.sendMessage(extras.chatId, extras.findReplyTopicId(), replyTo, Td.newSendOptions(), new TdApi.InputMessageText(new TdApi.FormattedText(text.toString(), null), null, false), sendingMessage -> {
         if (sendingMessage == null) {
           UI.showToast(R.string.NotificationReplyFailed, Toast.LENGTH_SHORT);
           if (onDone != null) {

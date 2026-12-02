@@ -5576,7 +5576,12 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     if (messageThread != null) {
       lastReadMessageId = msg.isOutgoing ? messageThread.getLastReadOutboxMessageId() : messageThread.getLastReadInboxMessageId();
     } else if (chat != null) {
-      lastReadMessageId = msg.isOutgoing ? chat.lastReadOutboxMessageId : chat.lastReadInboxMessageId;
+      if (msg.isOutgoing) {
+        lastReadMessageId = lastReadOutboxMessageId(chat);
+      } else {
+        TdApi.ForumTopic forumTopic = tdlib.forumTopic(chat.id, messagesController().getMessageTopicId());
+        lastReadMessageId = forumTopic != null ? forumTopic.lastReadInboxMessageId : chat.lastReadInboxMessageId;
+      }
     } else {
       return false;
     }
@@ -5738,6 +5743,15 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     return ChatId.toSupergroupId(msg.chatId);
   }
 
+  private long lastReadOutboxMessageId (TdApi.Chat chat) {
+    TdApi.MessageTopic topicId = messagesController().getMessageTopicId();
+    if (topicId instanceof TdApi.MessageTopicForum) {
+      TdApi.ForumTopic forumTopic = tdlib.forumTopic(chat.id, topicId);
+      return forumTopic != null ? forumTopic.lastReadOutboxMessageId : 0;
+    }
+    return chat.lastReadOutboxMessageId;
+  }
+
   private void setChatData (TdApi.Chat chat, @Nullable ThreadInfo messageThread) {
     this.chat = chat;
     int flags = this.flags;
@@ -5746,7 +5760,7 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
     this.flags = flags;
 
     if (isOutgoing() && !isSending()) {
-      setUnread(messageThread != null ? messageThread.getLastReadOutboxMessageId() : chat.lastReadOutboxMessageId);
+      setUnread(messageThread != null ? messageThread.getLastReadOutboxMessageId() : lastReadOutboxMessageId(chat));
     }
 
     /*if (replyData != null && TD.isMultiChat(chat)) {
@@ -6133,7 +6147,7 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
   }
 
   public boolean canReplyTo () {
-    return TD.canReplyTo(msg) && allowInteraction();
+    return TD.canReplyTo(msg) && allowInteraction() && !tdlib.isForumTopicWriteBlocked(msg.chatId, msg.topicId);
   }
 
   public boolean isScheduled () {
@@ -10369,7 +10383,10 @@ public abstract class TGMessage implements InvalidateContentProvider, TdlibDeleg
   }
 
   @Override
-  public final void onTopicUpdated (@NonNull TdlibForumTopicManager.Key key, @NonNull TdApi.UpdateForumTopic update) {
-    // TODO?
+  public final void onTopicLoadFailed (@NonNull TdlibForumTopicManager.Key key, @NonNull TdApi.Error error) {
+    Log.e("Failed to load forum topic %s: %s", key, TD.toErrorString(error));
   }
+
+  @Override
+  public final void onTopicUpdated (@NonNull TdlibForumTopicManager.Key key, @NonNull TdApi.ForumTopic topic) { }
 }

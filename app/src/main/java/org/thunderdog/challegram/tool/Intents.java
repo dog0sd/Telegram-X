@@ -45,6 +45,7 @@ import org.thunderdog.challegram.CallActivity;
 import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.MainActivity;
 import org.thunderdog.challegram.R;
+import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.U;
 import org.thunderdog.challegram.config.Config;
 import org.thunderdog.challegram.core.Lang;
@@ -63,6 +64,7 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 
+import tgx.td.Td;
 import me.vkryl.core.ArrayUtils;
 import me.vkryl.core.StringUtils;
 import me.vkryl.core.lambda.RunnableBool;
@@ -776,13 +778,16 @@ public class Intents {
     return intent;
   }
 
-  public static Intent valueOfLocalChatId (int accountId, long localChatId, long specificMessageId) {
+  public static Intent valueOfLocalChatId (int accountId, long localChatId, @Nullable TdApi.MessageTopic topicId, long specificMessageId) {
     Intent intent = new Intent(UI.getContext(), MainActivity.class);
     secureIntent(intent, true);
     intent.setAction(Intents.ACTION_OPEN_CHAT + "." + accountId + "." + localChatId);
     intent.putExtra("account_id", accountId);
     intent.putExtra("local_id", localChatId);
     intent.putExtra("message_id", specificMessageId);
+    if (topicId != null) {
+      Td.put(intent, "topic_id", topicId);
+    }
     // intent.setFlags(32768);
     return intent;
   }

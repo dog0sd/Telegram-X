@@ -657,6 +657,10 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
     return manager;
   }
 
+  public boolean hasUnreadMessages () {
+    return loader.hasUnreadMessages();
+  }
+
   public boolean isTotallyEmpty () {
     return !loader.canLoadBottom() && !loader.canLoadTop() && !loader.isLoading() && (adapter.getMessageCount() == 0); // FIXME bot startMessage
   }
@@ -669,12 +673,12 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
 
   // Search
 
-  public void openSearch (TdApi.Chat chat, String query, TdApi.MessageSender sender, TdApi.SearchMessagesFilter filter) {
-    loader.setChat(chat, null, null, MessagesLoader.SPECIAL_MODE_SEARCH, filter);
+  public void openSearch (TdApi.Chat chat, @Nullable TdApi.MessageTopic topicId, String query, TdApi.MessageSender sender, TdApi.SearchMessagesFilter filter) {
+    loader.setChat(chat, null, topicId, MessagesLoader.SPECIAL_MODE_SEARCH, filter);
     loader.setSearchParameters(query, sender, filter);
     adapter.setChatType(chat.type);
     if (filter != null && Td.isPinnedFilter(filter)) {
-      initPinned(chat.id, 1, 1);
+      initPinned(chat.id, topicId, 1, 1);
     }
     if (highlightMessageId != null) {
       loadFromMessage(highlightMessageId, highlightMode, true);
@@ -765,8 +769,8 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
     }
   }
 
-  private void initPinned (long chatId, int initialLoadCount, int loadCount) {
-    this.pinnedMessages = new MessageListManager(tdlib, initialLoadCount, loadCount, pinnedMessageListener, chatId, 0, null, null, null, new TdApi.SearchMessagesFilterPinned());
+  private void initPinned (long chatId, @Nullable TdApi.MessageTopic topicId, int initialLoadCount, int loadCount) {
+    this.pinnedMessages = new MessageListManager(tdlib, initialLoadCount, loadCount, pinnedMessageListener, chatId, 0, topicId, null, null, new TdApi.SearchMessagesFilterPinned());
     this.pinnedMessages.addMaxMessageIdListener(pinnedMessageAvailabilityChangeListener);
     this.pinnedMessages.addChangeListener(new MessageListManager.ChangeListener() {
       @Override
@@ -791,7 +795,7 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
       // readOneShot = true;
     }
     if (chat.id != 0 && messageThread == null && !areScheduled && needPinnedMessages) {
-      initPinned(chat.id, 10, 50);
+      initPinned(chat.id, topicId, 10, 50);
     } else {
       this.pinnedMessages = null;
     }
@@ -2596,7 +2600,8 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
 
     TdApi.Chat chat = tdlib.chatStrict(chatId);
     ThreadInfo messageThread = loader.getMessageThread();
-    long lastReadInboxMessageId = messageThread != null ? messageThread.getLastReadInboxMessageId() : chat.lastReadInboxMessageId;
+    TdApi.ForumTopic forumTopic = messageThread == null ? tdlib.forumTopic(chatId, loader.getMessageTopicId()) : null;
+    long lastReadInboxMessageId = messageThread != null ? messageThread.getLastReadInboxMessageId() : forumTopic != null ? forumTopic.lastReadInboxMessageId : chat.lastReadInboxMessageId;
 
     int index = 0;
     main: while (index < adapter.getMessageCount()) {
@@ -2917,8 +2922,8 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
         scrollMessageId = message.getBiggestId();
         scrollMessageOtherIds = message.getOtherMessageIds(scrollMessageId);
         scrollChatId = message.getChatId();
-        if (threadInfo != null) {
-          readFully = scrollChatId == loader.getChatId() && threadInfo.getLastMessageId() == scrollMessageId;
+        if (threadInfo != null || loader.getTopicId() instanceof TdApi.MessageTopicForum) {
+          readFully = scrollChatId == loader.getChatId() && loader.getLastMessageId() == scrollMessageId;
         } else {
           TdApi.Chat chat = tdlib.chat(scrollChatId);
           readFully = chat != null && chat.lastMessage != null && chat.lastMessage.id == scrollMessageId;
@@ -3173,7 +3178,7 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
       public void processResult (final TdApi.Object object) {
         if (object.getConstructor() == TdApi.FoundChatMessages.CONSTRUCTOR) {
           TdApi.FoundChatMessages messages = (TdApi.FoundChatMessages) object;
-          if (messages.totalCount > 0 && messages.messages.length == 0 && isRetry.getAndSet(true)) {
+          if (messages.totalCount > 0 && messages.messages.length == 0 && !isRetry.getAndSet(true)) {
             tdlib.client().send(new TdApi.SearchChatMessages(chatId, topicId, null, null, 0, 0, 10, new TdApi.SearchMessagesFilterUnreadMention()), this);
           } else {
             setMentions(this, messages, isRetry.get() ? 0 : fromMessageId);
@@ -3766,8 +3771,19 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
   public static final int CHATS_THRESHOLD = 1;
 
   public static boolean canGoUnread (TdApi.Chat chat, @Nullable ThreadInfo threadInfo) {
+    return canGoUnread(null, chat, threadInfo, null);
+  }
+
+  public static boolean canGoUnread (@Nullable Tdlib tdlib, TdApi.Chat chat, @Nullable ThreadInfo threadInfo, @Nullable TdApi.MessageTopic topicId) {
     if (threadInfo != null) {
       return threadInfo.hasUnreadMessages(chat) && threadInfo.getLastReadInboxMessageId() != 0;
+    }
+    TdApi.ForumTopic forumTopic = tdlib != null ? tdlib.forumTopic(chat.id, topicId) : null;
+    if (forumTopic != null) {
+      return forumTopic.unreadCount >= CHATS_THRESHOLD &&
+        forumTopic.lastReadInboxMessageId != 0 && forumTopic.lastReadInboxMessageId != MessageId.MAX_VALID_ID &&
+        forumTopic.lastMessage != null && forumTopic.lastMessage.id > forumTopic.lastReadInboxMessageId &&
+        !forumTopic.lastMessage.isOutgoing;
     }
     return chat.unreadCount >= CHATS_THRESHOLD &&
             chat.lastReadInboxMessageId != 0 && chat.lastReadInboxMessageId != MessageId.MAX_VALID_ID &&
@@ -3776,12 +3792,16 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
   }
 
   public static int getAnchorHighlightMode (int accountId, TdApi.Chat chat, @Nullable ThreadInfo threadInfo) {
+    return getAnchorHighlightMode(null, accountId, chat, threadInfo, null);
+  }
+
+  public static int getAnchorHighlightMode (@Nullable Tdlib tdlib, int accountId, TdApi.Chat chat, @Nullable ThreadInfo threadInfo, @Nullable TdApi.MessageTopic topicId) {
     if (chat == null) {
       return HIGHLIGHT_MODE_NONE;
     }
-    boolean canGoUnread = canGoUnread(chat, threadInfo);
+    boolean canGoUnread = canGoUnread(tdlib, chat, threadInfo, topicId);
     Settings.SavedMessageId messageId = Settings.instance().getScrollMessageId(accountId, chat.id,
-      threadInfo != null ? threadInfo.getMessageTopicId() : null
+      threadInfo != null ? threadInfo.getMessageTopicId() : topicId
     );
     boolean preferUnreadFirst = messageId == null || messageId.readFully;
     if (preferUnreadFirst) {
@@ -3802,17 +3822,24 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
   }
 
   public static MessageId getAnchorMessageId (int accountId, TdApi.Chat chat, @Nullable ThreadInfo threadInfo, int anchorMode) {
+    return getAnchorMessageId(null, accountId, chat, threadInfo, null, anchorMode);
+  }
+
+  public static MessageId getAnchorMessageId (@Nullable Tdlib tdlib, int accountId, TdApi.Chat chat, @Nullable ThreadInfo threadInfo, @Nullable TdApi.MessageTopic topicId, int anchorMode) {
     switch (anchorMode) {
       case HIGHLIGHT_MODE_POSITION_RESTORE: {
         Settings.SavedMessageId messageId = Settings.instance().getScrollMessageId(
-          accountId, chat.id, threadInfo != null ? threadInfo.getMessageTopicId() : null
+          accountId, chat.id, threadInfo != null ? threadInfo.getMessageTopicId() : topicId
         );
         return messageId != null && messageId.id.getMessageId() != 0 ? messageId.id : null;
       }
       case HIGHLIGHT_MODE_UNREAD:
       case HIGHLIGHT_MODE_UNREAD_NEXT: {
+        TdApi.ForumTopic forumTopic = threadInfo == null && tdlib != null ? tdlib.forumTopic(chat.id, topicId) : null;
         if (threadInfo != null) {
           return new MessageId(threadInfo.getChatId(), threadInfo.getLastReadInboxMessageId() == 0 ? MessageId.MIN_VALID_ID : threadInfo.getLastReadInboxMessageId());
+        } else if (forumTopic != null) {
+          return new MessageId(chat.id, forumTopic.lastReadInboxMessageId);
         } else if (chat.lastReadOutboxMessageId == MessageId.MAX_VALID_ID || ChatId.isMultiChat(chat.id)) {
           return new MessageId(chat.id, chat.lastReadInboxMessageId);
         } else {
@@ -4085,7 +4112,7 @@ public class MessagesManager implements Client.ResultHandler, MessagesSearchMana
   public void onMessageThreadReadOutbox (long chatId, TdApi.MessageTopic topicId, long lastReadOutboxMessageId) {
     if (chatId == loader.getChatId() && Td.equalsTo(topicId, loader.getMessageTopicId())) {
       TdApi.Chat chat = tdlib.chat(chatId);
-      long lastGlobalReadOutboxMessageId = chat != null ? chat.lastReadOutboxMessageId : 0;
+      long lastGlobalReadOutboxMessageId = chat != null && !(topicId instanceof TdApi.MessageTopicForum) ? chat.lastReadOutboxMessageId : 0;
       if (lastReadOutboxMessageId > lastGlobalReadOutboxMessageId) {
         updateChatReadOutbox(lastReadOutboxMessageId);
       }

@@ -218,12 +218,40 @@
   <item type="id" name="controller_editDescription" />
   <item type="id" name="controller_createPoll" />
   <item type="id" name="controller_chatJoinRequests" />
+  <item type="id" name="controller_forumTopics" />
+  <item type="id" name="menu_forumTopics" />
+  <item type="id" name="menu_btn_newTopic" />
+  <item type="id" name="btn_toggleTopicClosed" />
+  <item type="id" name="btn_toggleGeneralHidden" />
+  <item type="id" name="btn_toggleGeneralTopicHidden" />
+  <item type="id" name="btn_showGeneralTopic" />
+  <item type="id" name="btn_pinnedTopicsSettings" />
+  <item type="id" name="btn_reopenTopic" />
   <item type="id" name="controller_messageSeen" />
   <item type="id" name="controller_joinDialog" />
   <item type="id" name="controller_giftDialog" />
 
   <item type="id" name="controller_code" />
   <item type="id" name="controller_name" />
+  <item type="id" name="controller_forumTopicEdit" />
+  <item type="id" name="controller_forumSettings" />
+  <item type="id" name="controller_topicInfo" />
+  <item type="id" name="controller_editForumTopics" />
+  <item type="id" name="controller_topicNotifications" />
+  <item type="id" name="btn_topicMute" />
+  <item type="id" name="btn_topicPreview" />
+  <item type="id" name="btn_topicMentions" />
+  <item type="id" name="btn_topicPinnedMessages" />
+  <item type="id" name="controller_topicNotificationExceptions" />
+  <item type="id" name="btn_topicNotificationExceptions" />
+  <item type="id" name="btn_addTopicException" />
+  <item type="id" name="btn_deleteAllTopicExceptions" />
+  <item type="id" name="btn_topicException" />
+  <item type="id" name="btn_openForum" />
+  <item type="id" name="btn_topicLink" />
+  <item type="id" name="menu_topicInfo" />
+  <item type="id" name="btn_topicCreator" />
+  <item type="id" name="edit_topicName" />
   <item type="id" name="controller_loginPassword" />
   <item type="id" name="controller_proxy" />
   <item type="id" name="controller_proxyList" />
@@ -281,12 +309,14 @@
   <item type="id" name="search_section_local" />
   <item type="id" name="search_section_global" />
   <item type="id" name="search_section_messages" />
+  <item type="id" name="search_section_topics" />
 
   <item type="id" name="search_top" />
   <item type="id" name="search_chat_global" />
   <item type="id" name="search_chat_local" />
   <item type="id" name="search_chat_top" />
   <item type="id" name="search_message" />
+  <item type="id" name="search_topic" />
   <item type="id" name="search_counter" />
 
   <item type="id" name="btn_color" />
@@ -838,6 +868,8 @@
   <item type="id" name="btn_archiveAsFolder" />
   <item type="id" name="btn_installStickerSet" />
   <item type="id" name="btn_shareLink" />
+  <item type="id" name="btn_searchInTopic" />
+  <item type="id" name="btn_topicInfo" />
   <item type="id" name="btn_disabled" />
   <item type="id" name="btn_enabled" />
   <item type="id" name="membersList" />
@@ -1233,6 +1265,9 @@
 
   <item type="id" name="btn_toggleAggressiveAntiSpam" />
   <item type="id" name="btn_toggleHideMembers" />
+  <item type="id" name="btn_toggleForum" />
+  <item type="id" name="btn_forumSettings" />
+  <item type="id" name="btn_membersCreateTopics" />
   <item type="id" name="btn_reportFalsePositive" />
 
   <item type="id" name="btn_approveChatRequest" />

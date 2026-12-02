@@ -41,6 +41,7 @@ import org.thunderdog.challegram.mediaview.MediaViewController;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.theme.ColorId;
 import org.thunderdog.challegram.tool.UI;
+import org.thunderdog.challegram.unsorted.AppContext;
 
 import java.io.File;
 import java.io.FileOutputStream;
@@ -299,7 +300,7 @@ public class WebAppFilePicker extends MediaLayoutManager {
 
   private static @Nullable File renderEditedPhoto (ImageGalleryFile file) throws Throwable {
     TdApi.InputFileGenerated generated = PhotoGenerationInfo.newFile(file);
-    File dir = new File(UI.getAppContext().getFilesDir(), "media/webapp");
+    File dir = new File(AppContext.get().getFilesDir(), "media/webapp");
     if (!dir.exists() && !dir.mkdirs()) {
       return null;
     }
@@ -348,7 +349,7 @@ public class WebAppFilePicker extends MediaLayoutManager {
 
   public static void cleanup () {
     Background.instance().post(() -> {
-      File dir = new File(UI.getAppContext().getFilesDir(), "media/webapp");
+      File dir = new File(AppContext.get().getFilesDir(), "media/webapp");
       File[] files = dir.listFiles();
       if (files != null) {
         long threshold = System.currentTimeMillis() - 24L * 60 * 60 * 1000;

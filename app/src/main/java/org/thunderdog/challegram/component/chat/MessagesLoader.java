@@ -202,6 +202,15 @@ public class MessagesLoader implements Client.ResultHandler {
     }
   }
 
+  private TdApi.Function<TdApi.Messages> newHistoryRequest (long chatId, long fromMessageId, int offset, int limit, boolean onlyLocal) {
+    if (topicId instanceof TdApi.MessageTopicForum forumTopic) {
+      Log.ensureReturnType(TdApi.GetForumTopicHistory.class, TdApi.Messages.class);
+      return new TdApi.GetForumTopicHistory(chatId, forumTopic.forumTopicId, fromMessageId, offset, limit);
+    }
+    Log.ensureReturnType(TdApi.GetChatHistory.class, TdApi.Messages.class);
+    return new TdApi.GetChatHistory(chatId, fromMessageId, offset, limit, onlyLocal);
+  }
+
   public void setSearchParameters (String query, TdApi.MessageSender sender, TdApi.SearchMessagesFilter filter) {
     this.searchQuery = query;
     this.searchSender = sender;
@@ -220,7 +229,7 @@ public class MessagesLoader implements Client.ResultHandler {
 
   @Nullable
   public TdApi.MessageTopic getMessageTopicId () {
-    return messageThread != null ? messageThread.getMessageTopicId() : null;
+    return messageThread != null ? messageThread.getMessageTopicId() : topicId instanceof TdApi.MessageTopicForum ? topicId : null;
   }
 
   @Nullable
@@ -231,6 +240,31 @@ public class MessagesLoader implements Client.ResultHandler {
   @Nullable
   public ThreadInfo getMessageThread () {
     return messageThread;
+  }
+
+  public long getLastMessageId () {
+    if (messageThread != null) {
+      return messageThread.getLastMessageId();
+    }
+    if (topicId instanceof TdApi.MessageTopicForum) {
+      TdApi.ForumTopic forumTopic = tdlib.forumTopic(getChatId(), topicId);
+      return forumTopic != null && forumTopic.lastMessage != null ? forumTopic.lastMessage.id : 0;
+    }
+    return chat != null && chat.lastMessage != null ? chat.lastMessage.id : 0;
+  }
+
+  public boolean hasUnreadMessages () {
+    if (messageThread != null) {
+      return messageThread.hasUnreadMessages(chat);
+    }
+    if (chat == null) {
+      return false;
+    }
+    if (topicId instanceof TdApi.MessageTopicForum) {
+      TdApi.ForumTopic forumTopic = tdlib.forumTopic(chat.id, topicId);
+      return forumTopic != null && forumTopic.unreadCount > 0;
+    }
+    return chat.unreadCount > 0;
   }
 
   private static final int MERGE_MODE_NONE = 0;
@@ -503,15 +537,13 @@ public class MessagesLoader implements Client.ResultHandler {
             mergeMode = MERGE_MODE_TOP;
             mergeChunk = messages;
             Log.i(Log.TAG_MESSAGES_LOADER, "Loading more groupped messages on the top, count: %d, fromMessageId: %d", loadMoreTopCount, oldestMessage.id);
-            Log.ensureReturnType(TdApi.GetChatHistory.class, TdApi.Messages.class);
-            tdlib.client().send(new TdApi.GetChatHistory(messages[0].chatId, oldestMessage.id, 0, loadMoreTopCount, true), this);
+            tdlib.client().send(newHistoryRequest(messages[0].chatId, oldestMessage.id, 0, loadMoreTopCount, true), this);
             return;
           } else if (loadMoreBottomCount > 0) {
             mergeMode = MERGE_MODE_BOTTOM;
             mergeChunk = messages;
             Log.i(Log.TAG_MESSAGES_LOADER, "Loading more groupped messages on the bottom, count: %d, fromMessageId: %d", loadMoreBottomCount + 1, newestMessage.id);
-            Log.ensureReturnType(TdApi.GetChatHistory.class, TdApi.Messages.class);
-            tdlib.client().send(new TdApi.GetChatHistory(messages[0].chatId, newestMessage.id, -loadMoreBottomCount, loadMoreBottomCount + 1, true), this);
+            tdlib.client().send(newHistoryRequest(messages[0].chatId, newestMessage.id, -loadMoreBottomCount, loadMoreBottomCount + 1, true), this);
             return;
           }
         }
@@ -1157,8 +1189,10 @@ public class MessagesLoader implements Client.ResultHandler {
             Log.ensureReturnType(TdApi.GetMessageThreadHistory.class, TdApi.Messages.class);
             function = new TdApi.GetMessageThreadHistory(sourceChatId, messageThread.getOldestMessageId(), (lastFromMessageId = fromMessageId).getMessageId(), lastOffset = offset, lastLimit = limit);
           } else {
-            Log.ensureReturnType(TdApi.GetChatHistory.class, TdApi.Messages.class);
-            function = new TdApi.GetChatHistory(sourceChatId, (lastFromMessageId = fromMessageId).getMessageId(), lastOffset = offset, lastLimit = limit, loadingLocal);
+            if (topicId instanceof TdApi.MessageTopicForum) {
+              loadingLocal = false;
+            }
+            function = newHistoryRequest(sourceChatId, (lastFromMessageId = fromMessageId).getMessageId(), lastOffset = offset, lastLimit = limit, loadingLocal);
           }
           break;
       }
@@ -1327,12 +1361,13 @@ public class MessagesLoader implements Client.ResultHandler {
       chatId = messageThread.getChatId();
       lastReadOutboxMessageId = messageThread.getLastReadOutboxMessageId();
       lastReadInboxMessageId = messageThread.getLastReadInboxMessageId();
-      hasUnreadMessages = messageThread.hasUnreadMessages(chat);
+      hasUnreadMessages = hasUnreadMessages();
     } else if (chat != null) {
+      TdApi.ForumTopic forumTopic = tdlib.forumTopic(chat.id, topicId);
       chatId = chat.id;
-      lastReadOutboxMessageId = chat.lastReadOutboxMessageId;
-      lastReadInboxMessageId = chat.lastReadInboxMessageId;
-      hasUnreadMessages = chat.unreadCount > 0;
+      lastReadOutboxMessageId = forumTopic != null ? forumTopic.lastReadOutboxMessageId : chat.lastReadOutboxMessageId;
+      lastReadInboxMessageId = forumTopic != null ? forumTopic.lastReadInboxMessageId : chat.lastReadInboxMessageId;
+      hasUnreadMessages = hasUnreadMessages();
     } else {
       chatId = lastReadInboxMessageId = lastReadOutboxMessageId = 0;
       hasUnreadMessages = false;
@@ -1470,7 +1505,7 @@ public class MessagesLoader implements Client.ResultHandler {
           }
         } else if (!unreadFound) {
           if (top != null && top.getBiggestId() >= lastReadInboxMessageId ||
-              (messageThread != null && cur.getBiggestId() > lastReadInboxMessageId)) {
+              ((messageThread != null || topicId instanceof TdApi.MessageTopicForum) && cur.getBiggestId() > lastReadInboxMessageId)) {
             unreadFound = true;
             if (cur.isOutgoing()) {
               lookForInbox = true;
@@ -1623,7 +1658,7 @@ public class MessagesLoader implements Client.ResultHandler {
         }
 
         if (messages.length > 0) {
-          long lastMessageId = messageThread != null ? messageThread.getLastMessageId() : chat.lastMessage != null ? chat.lastMessage.id : 0;
+          long lastMessageId = getLastMessageId();
           if (lastMessageId != 0 && lastMessageId == messages[0].id) {
             UI.post(manager::onBottomEndChecked);
           }
@@ -1817,8 +1852,9 @@ public class MessagesLoader implements Client.ResultHandler {
           if (messageId.getMessageId() >= messageThread.getLastMessageId()) {
             return true;
           }
-        } else if (chat != null) {
-          if (chat.lastMessage != null && messageId.getMessageId() >= chat.lastMessage.id) {
+        } else {
+          long lastMessageId = getLastMessageId();
+          if (lastMessageId != 0 && messageId.getMessageId() >= lastMessageId) {
             return true;
           }
         }

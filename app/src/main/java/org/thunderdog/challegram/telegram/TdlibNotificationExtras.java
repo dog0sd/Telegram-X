@@ -25,6 +25,7 @@ import org.drinkless.tdlib.TdApi;
 import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
+import org.thunderdog.challegram.data.TopicNotifications;
 import org.thunderdog.challegram.tool.UI;
 
 import java.util.concurrent.TimeUnit;
@@ -71,6 +72,8 @@ public class TdlibNotificationExtras {
     this.category = category;
     this.chatId = 0;
     this.topicId = null;
+    this.replyTopicId = null;
+    this.forumTopicIds = null;
     this.maxNotificationId = 0;
     this.notificationGroupId = 0;
     this.needReply = false;
@@ -98,6 +101,8 @@ public class TdlibNotificationExtras {
     int category = bundle.getInt("category", -1);
     long chatId = bundle.getLong("chat_id");
     TdApi.MessageTopic topicId = Td.restoreMessageTopic(bundle, "topic_id");
+    TdApi.MessageTopic replyTopicId = Td.restoreMessageTopic(bundle, "reply_topic_id");
+    int[] forumTopicIds = getIntArray(bundle, "forum_topic_ids");
     int maxNotificationId = bundle.getInt("max_notification_id");
     int notificationGroupId = bundle.getInt("notification_group_id");
     boolean needReply = bundle.getBoolean("need_reply");
@@ -108,13 +113,15 @@ public class TdlibNotificationExtras {
       Log.w("Incomplete notification extras: %s", bundle);
       return null;
     }
-    return new TdlibNotificationExtras(accountId, category, chatId, topicId, maxNotificationId, notificationGroupId, needReply, mentions, messageIds, userIds);
+    return new TdlibNotificationExtras(accountId, category, chatId, topicId, replyTopicId, forumTopicIds, maxNotificationId, notificationGroupId, needReply, mentions, messageIds, userIds);
   }
 
   public final int accountId;
   public final int category;
   public final long chatId;
   public final TdApi.MessageTopic topicId;
+  public final TdApi.MessageTopic replyTopicId;
+  public final int[] forumTopicIds;
   public final int maxNotificationId;
   public final int notificationGroupId;
   public final boolean needReply;
@@ -123,11 +130,13 @@ public class TdlibNotificationExtras {
   public final long[] messageIds;
   public final long[] userIds;
 
-  private TdlibNotificationExtras (int accountId, int category, long chatId, TdApi.MessageTopic topicId, int maxNotificationId, int notificationGroupId, boolean needReply, boolean areMentions, long[] messageIds, long[] userIds) {
+  private TdlibNotificationExtras (int accountId, int category, long chatId, TdApi.MessageTopic topicId, TdApi.MessageTopic replyTopicId, int[] forumTopicIds, int maxNotificationId, int notificationGroupId, boolean needReply, boolean areMentions, long[] messageIds, long[] userIds) {
     this.accountId = accountId;
     this.category = category;
     this.chatId = chatId;
     this.topicId = topicId;
+    this.replyTopicId = replyTopicId;
+    this.forumTopicIds = forumTopicIds != null && forumTopicIds.length > 0 ? forumTopicIds : null;
     this.maxNotificationId = maxNotificationId;
     this.notificationGroupId = notificationGroupId;
     this.needReply = needReply;
@@ -142,6 +151,8 @@ public class TdlibNotificationExtras {
     intent.putExtra("category", group.getCategory());
     intent.putExtra("chat_id", group.getChatId());
     Td.put(intent, "topic_id", group.getMessageTopicId());
+    Td.put(intent, "reply_topic_id", lastNotification.findForumTopicId());
+    intent.putExtra("forum_topic_ids", group.getAllForumTopicIds());
     intent.putExtra("max_notification_id", lastNotification.getId());
     intent.putExtra("notification_group_id", group.getId());
     intent.putExtra("need_reply", needReply);
@@ -167,6 +178,17 @@ public class TdlibNotificationExtras {
         for (long userId : userIds) {
           tdlib.setMuteForSync(userId, muteForSeconds);
         }
+      }
+    } else if (topicId instanceof TdApi.MessageTopicForum forumTopic) {
+      if (muteForSeconds == 0 && TopicNotifications.inheritedMuteFor(tdlib, chatId) == 0) {
+        TopicNotifications.resetMuteFor(tdlib, chatId, forumTopic.forumTopicId, null);
+      } else {
+        TopicNotifications.setMuteFor(tdlib, chatId, forumTopic.forumTopicId, muteForSeconds, null);
+      }
+      if (needToast) {
+        TdApi.ForumTopic topic = tdlib.forumTopic(chatId, forumTopic);
+        String title = topic != null ? topic.info.name : tdlib.chatTitle(chatId);
+        text = Lang.getString(muteForSeconds == 0 ? R.string.NotificationUnmutedChat : R.string.NotificationMutedChat, title);
       }
     } else {
       tdlib.setMuteForSync(chatId, muteForSeconds);
@@ -196,14 +218,44 @@ public class TdlibNotificationExtras {
   public void read (Tdlib tdlib) {
     boolean needToast = tdlib.notifications().isUnknownGroup(notificationGroupId);
     if (areMentions) {
-      tdlib.client().send(new TdApi.ReadAllChatMentions(chatId), tdlib.silentHandler());
+      if (forumTopicIds == null) {
+        tdlib.client().send(new TdApi.ReadAllChatMentions(chatId), tdlib.silentHandler());
+      } else {
+        for (int forumTopicId : forumTopicIds) {
+          tdlib.client().send(new TdApi.ReadAllForumTopicMentions(chatId, forumTopicId), tdlib.silentHandler());
+        }
+      }
     } else {
       tdlib.readMessages(chatId, messageIds, new TdApi.MessageSourceNotification());
+    }
+    if (forumTopicIds != null) {
+      for (int forumTopicId : forumTopicIds) {
+        readForumTopicExtras(tdlib, forumTopicId);
+      }
     }
     hide(tdlib);
     if (needToast) {
       UI.showToast(areMentions ? R.string.NotificationReadMentions : R.string.NotificationRead, Toast.LENGTH_SHORT);
     }
+  }
+
+  private void readForumTopicExtras (Tdlib tdlib, int forumTopicId) {
+    TdlibForumTopicManager.Entry entry = tdlib.topics().find(new TdlibForumTopicManager.Key(chatId, forumTopicId));
+    TdApi.ForumTopic topic = entry != null ? entry.value : null;
+    if (topic == null || topic.unreadReactionCount > 0) {
+      tdlib.client().send(new TdApi.ReadAllForumTopicReactions(chatId, forumTopicId), tdlib.silentHandler());
+    }
+    if (topic == null || topic.unreadPollVoteCount > 0) {
+      tdlib.client().send(new TdApi.ReadAllForumTopicPollVotes(chatId, forumTopicId), tdlib.silentHandler());
+    }
+  }
+
+  public @Nullable TdApi.MessageTopic findReplyTopicId () {
+    return replyTopicId != null && (needReply || topicId == null) ? replyTopicId : topicId;
+  }
+
+  public boolean needReplyToMessage () {
+    return needReply || (topicId == null && replyTopicId != null);
   }
 
   public void hide (Tdlib tdlib) {

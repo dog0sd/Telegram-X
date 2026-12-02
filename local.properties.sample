@@ -36,5 +36,8 @@ app.download_url=https://telegram.org/dlx
 telegram.api_id=94575
 telegram.api_hash=a3406de8d171bb422bb6ddf3bbd800e2
 
+## Google Maps SDK for Android API key (restricted to the package name and keystore SHA-1)
+maps.api_key=
+
 ## Extension module to apply. One of: none, hms
 tgx.extension=none

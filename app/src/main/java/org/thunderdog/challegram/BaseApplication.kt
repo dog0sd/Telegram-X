@@ -62,6 +62,10 @@ class BaseApplication : TgxApplication(), Configuration.Provider {
 
     AppContext.init(applicationContext)
 
+    if (BuildConfig.DEBUG) {
+      MainThreadStallWatcher.start()
+    }
+
     if (!BuildConfig.EXPERIMENTAL) {
       val deviceTokenRetriever = DeviceTokenRetrieverInstance.get()
       TelegramXExtension.configure(this, deviceTokenRetriever)

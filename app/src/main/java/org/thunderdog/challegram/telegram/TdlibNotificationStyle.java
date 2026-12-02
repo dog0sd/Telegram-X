@@ -308,7 +308,9 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
 
     final TdlibNotification lastNotification = group.lastNotification();
 
-    final String chatTitle = tdlib.chatTitle(chat);
+    final TdApi.MessageTopic singleTopicId = group.getMessageTopicId();
+    final boolean hasMultipleTopics = group.hasMultipleForumTopics();
+    final String chatTitle = chatTitleWithTopic(tdlib, chat, singleTopicId);
     final boolean onlyPinned = group.isOnlyPinned();
     final boolean onlyScheduled = group.isOnlyScheduled();
     final boolean onlySilent = group.isOnlyInitiallySilent();
@@ -467,7 +469,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
 
     NotificationCompat.Style style = null;
 
-    NotificationCompat.MessagingStyle messagingStyle = newMessagingStyle(this.context, chat, group.getTotalCount(), group.isMention(), onlyPinned, onlyScheduled, onlySilent, !isRebuild);
+    NotificationCompat.MessagingStyle messagingStyle = newMessagingStyle(this.context, chat, chatTitle, group.getTotalCount(), group.isMention(), onlyPinned, onlyScheduled, onlySilent, !isRebuild);
 
     final List<List<TdlibNotification>> mergedNotifications = new ArrayList<>();
     TdlibNotification prevNotification = null;
@@ -485,13 +487,14 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
         textBuilder.append("\n\n");
       }
 
+      final String topicName = hasMultipleTopics ? findForumTopicName(tdlib, chat.id, mergedList.get(0).findForumTopicId()) : null;
       Person p = buildPerson(this.context, chat, mergedList.get(0), onlyScheduled, onlySilent, !isRebuild);
       final Person person;
 
       if (p.getKey() != null && chat != null && p.getKey().equals(Long.toString(chat.id))) {
-        person = p.toBuilder().setName(visualChatTitle).build();
+        person = withTopicName(p.toBuilder().setName(visualChatTitle).build(), topicName);
       } else {
-        person = p;
+        person = withTopicName(p, topicName);
       }
 
       if (mergedList.size() == 1) {
@@ -499,7 +502,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
         final CharSequence messageText;
         if (needPreview) {
           CharSequence content = notification.getTextRepresentation(tdlib, group.isMention() && onlyPinned, true, hasCustomText);
-          messageText = Config.USE_GROUP_NAMES || tdlib.isUserChat(chat) || tdlib.isChannelChat(chat) ? content : Lang.getString(R.string.format_notificationContentGroup, notification.findSenderName(), content);
+          messageText = Config.USE_GROUP_NAMES || tdlib.isUserChat(chat) || tdlib.isChannelChat(chat) ? content : Lang.getString(R.string.format_notificationContentGroup, senderNameWithTopic(notification, topicName), content);
         } else {
           messageText = Lang.getString(R.string.YouHaveNewMessage);
         }
@@ -527,7 +530,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
         }
         if (needPreview) {
           CharSequence content = mergedList.get(0).getTextRepresentation(tdlib, group.isMention() && onlyPinned, true, mergedList, isEdited, isEditedVisible, hasCustomText);
-          messageText = Config.USE_GROUP_NAMES || tdlib.isUserChat(chat) || tdlib.isChannelChat(chat) ? content : Lang.getCharSequence(R.string.format_notificationContentGroup, mergedList.get(0).findSenderName(), content);
+          messageText = Config.USE_GROUP_NAMES || tdlib.isUserChat(chat) || tdlib.isChannelChat(chat) ? content : Lang.getCharSequence(R.string.format_notificationContentGroup, senderNameWithTopic(mergedList.get(0), topicName), content);
         } else {
           messageText = Lang.plural(R.string.xNewMessages, mergedList.size());
         }
@@ -622,6 +625,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
       notificationId,
       tdlib.id(),
       tdlib.settings().getLocalChatId(chatId),
+      singleTopicId,
       group.findTargetMessageId()
     );
 
@@ -814,6 +818,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
       localKey,
       visualChatTitle,
       localChatId,
+      group.getMessageTopicId(),
       group.findTargetMessageId(),
       icon
     );
@@ -1084,7 +1089,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
   }
 
   @SuppressWarnings("deprecation")
-  public static NotificationCompat.MessagingStyle newMessagingStyle (TdlibNotificationManager context, TdApi.Chat chat, int messageCount, boolean areMentions, boolean arePinned, boolean areOnlyScheduled, boolean areOnlySilent, boolean allowDownload) {
+  public static NotificationCompat.MessagingStyle newMessagingStyle (TdlibNotificationManager context, TdApi.Chat chat, String chatTitle, int messageCount, boolean areMentions, boolean arePinned, boolean areOnlyScheduled, boolean areOnlySilent, boolean allowDownload) {
     Tdlib tdlib = context.tdlib();
     TdApi.User user = context.myUser();
     NotificationCompat.MessagingStyle style;
@@ -1100,11 +1105,11 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
       boolean isGroupConversation = !tdlib.isUserChat(chat) && !tdlib.isChannelChat(chat);
       if (isGroupConversation) {
-        style.setConversationTitle(Lang.getNotificationTitle(chat.id, tdlib.chatTitle(chat), messageCount, tdlib.isSelfChat(chat), tdlib.isMultiChat(chat), tdlib.isChannelChat(chat), areMentions, arePinned, areOnlyScheduled, areOnlySilent));
+        style.setConversationTitle(Lang.getNotificationTitle(chat.id, chatTitle, messageCount, tdlib.isSelfChat(chat), tdlib.isMultiChat(chat), tdlib.isChannelChat(chat), areMentions, arePinned, areOnlyScheduled, areOnlySilent));
       }
       style.setGroupConversation(isGroupConversation);
     } else {
-      style.setConversationTitle(Lang.getNotificationTitle(chat.id, tdlib.chatTitle(chat), messageCount, tdlib.isSelfChat(chat), tdlib.isMultiChat(chat), tdlib.isChannelChat(chat), areMentions, arePinned, areOnlyScheduled, areOnlySilent));
+      style.setConversationTitle(Lang.getNotificationTitle(chat.id, chatTitle, messageCount, tdlib.isSelfChat(chat), tdlib.isMultiChat(chat), tdlib.isChannelChat(chat), areMentions, arePinned, areOnlyScheduled, areOnlySilent));
       style.setGroupConversation(true);
     }
     return style;
@@ -1142,6 +1147,8 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
       TDLib.Tag.notifications("Not displaying notification, because chat is inaccessible: %d", chatId);
       return null;
     }
+    final TdApi.MessageTopic singleTopicId = singleChatId != 0 ? findSingleForumTopicId(notifications) : null;
+    final boolean hasMultipleTopics = singleChatId != 0 && singleTopicId == null && hasForumTopics(notifications);
     int displayingChatsCount = singleChatId != 0 ? 1 : helper.calculateChatsCount(category);
     int displayingMessageCount = helper.calculateMessageCount(category);
     long timeMs = TimeUnit.SECONDS.toMillis(lastNotification.notification().date);
@@ -1189,6 +1196,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
       notificationId,
       tdlib.id(),
       singleChatId != 0 ? tdlib.settings().getLocalChatId(singleChatId) : 0,
+      singleTopicId,
       singleTargetMessageId
     ));
 
@@ -1213,6 +1221,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
       boolean singleSender = false;
       String contentTitle;
 
+      final String singleChatTitle = chatTitleWithTopic(tdlib, chat, singleTopicId);
       if (displayingChatsCount == 1) {
         contentTitle = null;
 
@@ -1231,11 +1240,11 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
           }
           if (!StringUtils.isEmpty(singleSenderName)) {
             singleSender = true;
-            contentTitle = Lang.getString(R.string.format_notificationGroupSender, singleSenderName, chat.title);
+            contentTitle = Lang.getString(R.string.format_notificationGroupSender, singleSenderName, singleChatTitle);
           }
         }
         if (contentTitle == null) {
-          contentTitle = chat.title;
+          contentTitle = singleChatTitle;
         }
       } else {
         contentTitle = BuildConfig.PROJECT_NAME;
@@ -1254,7 +1263,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
           final boolean onlyPinned = lastNotification.group().isOnlyPinned();
           final boolean onlyScheduled = lastNotification.group().isOnlyScheduled();
           final boolean onlySilent = lastNotification.group().isOnlyInitiallySilent();
-          style = newMessagingStyle(tdlib.notifications(), chat, notifications.size(), isMention, onlyPinned, onlyScheduled, onlySilent, !isRebuild);
+          style = newMessagingStyle(tdlib.notifications(), chat, singleChatTitle, notifications.size(), isMention, onlyPinned, onlyScheduled, onlySilent, !isRebuild);
           boolean usePreview = allowPreview && tdlib.notifications().isShowPreviewEnabled(chat.id, lastNotification.group().isMention());
           for (TdlibNotification notification : notifications) {
             CharSequence preview;
@@ -1263,7 +1272,8 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
             } else {
               preview = Lang.getString(R.string.YouHaveNewMessage);
             }
-            addMessage(style, preview, buildPerson(tdlib.notifications(), chat, notification, onlyScheduled, onlySilent, !isRebuild), chat, notification, MEDIA_LOAD_TIMEOUT, isRebuild, !onlyScheduled && notification.isScheduled(), !onlySilent && notification.isVisuallySilent(), onlyPinned);
+            final String topicName = hasMultipleTopics ? findForumTopicName(tdlib, chat.id, notification.findForumTopicId()) : null;
+            addMessage(style, preview, withTopicName(buildPerson(tdlib.notifications(), chat, notification, onlyScheduled, onlySilent, !isRebuild), topicName), chat, notification, MEDIA_LOAD_TIMEOUT, isRebuild, !onlyScheduled && notification.isScheduled(), !onlySilent && notification.isVisuallySilent(), onlyPinned);
           }
           b.setStyle(style);
         } else {
@@ -1275,7 +1285,9 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
         style.setBigContentTitle(contentTitle);
         for (int i = notifications.size() - 1, addedCount = 0; i >= 0 && addedCount < 7; i--, addedCount++) {
           TdlibNotification notification = notifications.get(i);
-          style.addLine(getTickerText(tdlib, helper, allowPreview, tdlib.chatStrict(notification.group().getChatId()), notification, !singleSender, singleSender, hasCustomText));
+          CharSequence line = getTickerText(tdlib, helper, allowPreview, tdlib.chatStrict(notification.group().getChatId()), notification, !singleSender, singleSender, hasCustomText);
+          final String topicName = singleSender && hasMultipleTopics ? findForumTopicName(tdlib, chat.id, notification.findForumTopicId()) : null;
+          style.addLine(topicName != null ? Lang.getCharSequence(R.string.format_notificationTicker, topicName, line) : line);
         }
         boolean multi = tdlib.context().isMultiUser();
         if (multi && displayingChatsCount > 1) {
@@ -1324,7 +1336,7 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
       } else {
         prefix = notification.findSenderName();
         if (!singleSender) {
-          prefix = Lang.getString(R.string.format_notificationGroupSender, prefix, chat.title);
+          prefix = Lang.getString(R.string.format_notificationGroupSender, prefix, chatTitleWithTopic(tdlib, chat, notification.findForumTopicId()));
         }
       }
     } else {
@@ -1332,6 +1344,73 @@ public class TdlibNotificationStyle implements TdlibNotificationStyleDelegate, F
     }
     CharSequence preview = notification.getTextRepresentation(tdlib, notification.group().isMention() && notification.group().isOnlyPinned(), needPreview, hasCustomText);
     return prefix != null ? Lang.getCharSequence(R.string.format_notificationTicker, prefix, preview) : preview;
+  }
+
+  @Nullable
+  private static String findForumTopicName (Tdlib tdlib, long chatId, @Nullable TdApi.MessageTopic topicId) {
+    if (!(topicId instanceof TdApi.MessageTopicForum forumTopicId)) {
+      return null;
+    }
+    TdlibForumTopicManager.Key key = new TdlibForumTopicManager.Key(chatId, forumTopicId.forumTopicId);
+    TdlibForumTopicManager.Entry entry = tdlib.topics().find(key);
+    TdApi.ForumTopic topic = entry != null ? entry.value : null;
+    if (topic == null) {
+      AtomicReference<TdApi.ForumTopic> result = new AtomicReference<>();
+      CountDownLatch latch = new CountDownLatch(1);
+      tdlib.topics().requestTopic(key, (forumTopic, error) -> {
+        if (error != null) {
+          Log.e("Unable to fetch forum topic for notification, chatId:%d, forumTopicId:%d, error:%s", chatId, forumTopicId.forumTopicId, TD.toErrorString(error));
+        } else {
+          result.set(forumTopic);
+        }
+        latch.countDown();
+      });
+      try {
+        latch.await(CHAT_MAX_DELAY, TimeUnit.MILLISECONDS);
+      } catch (InterruptedException ignored) { }
+      topic = result.get();
+    }
+    return topic != null && !StringUtils.isEmpty(topic.info.name) ? topic.info.name : null;
+  }
+
+  private static String chatTitleWithTopic (Tdlib tdlib, TdApi.Chat chat, @Nullable TdApi.MessageTopic topicId) {
+    String chatTitle = tdlib.chatTitle(chat);
+    String topicName = findForumTopicName(tdlib, chat.id, topicId);
+    return topicName != null ? Lang.getString(R.string.format_chatAndTopic, chatTitle, topicName) : chatTitle;
+  }
+
+  @Nullable
+  private static TdApi.MessageTopic findSingleForumTopicId (List<TdlibNotification> notifications) {
+    TdApi.MessageTopic result = null;
+    for (TdlibNotification notification : notifications) {
+      TdApi.MessageTopic topicId = notification.findForumTopicId();
+      if (topicId == null || (result != null && !Td.equalsTo(result, topicId))) {
+        return null;
+      }
+      result = topicId;
+    }
+    return result;
+  }
+
+  private static boolean hasForumTopics (List<TdlibNotification> notifications) {
+    for (TdlibNotification notification : notifications) {
+      if (notification.findForumTopicId() != null) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  private static Person withTopicName (Person person, @Nullable String topicName) {
+    if (topicName == null || StringUtils.isEmpty(person.getName())) {
+      return person;
+    }
+    return person.toBuilder().setName(Lang.getCharSequence(R.string.format_notificationSenderInTopic, person.getName(), topicName)).build();
+  }
+
+  private static String senderNameWithTopic (TdlibNotification notification, @Nullable String topicName) {
+    String senderName = notification.findSenderName();
+    return topicName != null ? Lang.getString(R.string.format_notificationSenderInTopic, senderName, topicName) : senderName;
   }
 
   // File referencing

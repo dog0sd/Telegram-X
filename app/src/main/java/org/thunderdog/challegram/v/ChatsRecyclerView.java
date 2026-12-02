@@ -177,6 +177,13 @@ public class ChatsRecyclerView extends CustomRecyclerView implements ClickHelper
     }
   }
 
+  public void updateForumUnreadState (long chatId) {
+    int updated = adapter.updateForumUnreadState(chatId);
+    if (updated != -1) {
+      invalidateViewAt(updated);
+    }
+  }
+
   public void updateChatUnreadMentionCount (long chatId, int unreadMentionCount) {
     int updated = adapter.updateChatUnreadMentionCount(chatId, unreadMentionCount);
     if (updated != -1) {

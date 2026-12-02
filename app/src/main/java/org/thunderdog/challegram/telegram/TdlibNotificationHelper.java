@@ -170,9 +170,39 @@ public class TdlibNotificationHelper implements Iterable<TdlibNotificationGroup>
 
   private boolean haveRebuilt;
 
+  private void removeNotificationsOfFocusedTopic (TdApi.UpdateNotificationGroup update) {
+    if (update.addedNotifications == null || update.addedNotifications.length == 0) {
+      return;
+    }
+    List<TdApi.Notification> kept = new ArrayList<>(update.addedNotifications.length);
+    int removedCount = 0;
+    for (TdApi.Notification notification : update.addedNotifications) {
+      if (isNotificationOfFocusedTopic(notification)) {
+        tdlib.client().send(new TdApi.RemoveNotification(update.notificationGroupId, notification.id), tdlib.silentHandler());
+        removedCount++;
+      } else {
+        kept.add(notification);
+      }
+    }
+    if (removedCount > 0) {
+      update.addedNotifications = kept.toArray(new TdApi.Notification[0]);
+      update.totalCount = Math.max(0, update.totalCount - removedCount);
+      if (kept.isEmpty()) {
+        update.notificationSoundId = 0;
+      }
+    }
+  }
+
+  private boolean isNotificationOfFocusedTopic (TdApi.Notification notification) {
+    return notification.type instanceof TdApi.NotificationTypeNewMessage newMessage &&
+      newMessage.message.topicId instanceof TdApi.MessageTopicForum topic &&
+      tdlib.isForumTopicFocused(newMessage.message.chatId, topic.forumTopicId);
+  }
+
   public void updateGroup (TdApi.UpdateNotificationGroup update) {
     if (!accept(update.type))
       return;
+    removeNotificationsOfFocusedTopic(update);
     boolean isSilent = update.notificationSoundId == 0;
     if (!isSilent && update.notificationSettingsChatId != 0 && ChatId.isUserChat(update.notificationSettingsChatId) && tdlib.settings().needMuteNonContacts()) {
       TdApi.User user = tdlib.chatUser(update.notificationSettingsChatId);
@@ -635,6 +665,21 @@ public class TdlibNotificationHelper implements Iterable<TdlibNotificationGroup>
             }
           }
           break;
+        }
+      }
+    }
+  }
+
+  public void onForumTopicRead (long chatId, int forumTopicId, long lastReadInboxMessageId) {
+    for (TdlibNotificationGroup group : groups.values()) {
+      if (group.getChatId() != chatId) {
+        continue;
+      }
+      for (TdlibNotification notification : group.notifications()) {
+        TdApi.MessageTopicForum topic = notification.findForumTopicId();
+        TdApi.Message message = notification.findMessage();
+        if (topic != null && topic.forumTopicId == forumTopicId && message.id <= lastReadInboxMessageId) {
+          tdlib.client().send(new TdApi.RemoveNotification(group.getId(), notification.getId()), tdlib.silentHandler());
         }
       }
     }

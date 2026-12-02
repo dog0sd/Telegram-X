@@ -223,6 +223,13 @@
     <item name="avatarPink_big" />
     <item name="avatar_content" porterDuff="true" />
 
+    <item name="topicIconBlue" />
+    <item name="topicIconYellow" />
+    <item name="topicIconViolet" />
+    <item name="topicIconGreen" />
+    <item name="topicIconPink" />
+    <item name="topicIconRed" />
+
     <item name="nameInactive" porterDuff="true" />
     <item name="nameRed" porterDuff="true" />
     <item name="nameOrange" porterDuff="true" />

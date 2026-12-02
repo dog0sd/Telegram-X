@@ -163,7 +163,7 @@ public interface ChatFilter extends Filter<TdApi.Chat> {
     return new ChatFilter() {
       @Override
       public boolean accept (TdApi.Chat chat) {
-        return chat.unreadCount > 0 || chat.isMarkedAsUnread;
+        return tdlib.chatUnreadCount(chat) > 0 || chat.isMarkedAsUnread;
       }
 
       @Override

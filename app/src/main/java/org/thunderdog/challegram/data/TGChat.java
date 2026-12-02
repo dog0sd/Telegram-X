@@ -32,6 +32,7 @@ import org.thunderdog.challegram.loader.ComplexReceiver;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.telegram.ReactionLoadListener;
 import org.thunderdog.challegram.telegram.Tdlib;
+import org.thunderdog.challegram.telegram.TdlibForumTopicManager;
 import org.thunderdog.challegram.telegram.TdlibAccentColor;
 import org.thunderdog.challegram.telegram.TdlibChatList;
 import org.thunderdog.challegram.telegram.TdlibCounter;
@@ -908,11 +909,28 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
   private void setCounter (boolean allowAnimation) {
     boolean hasReactions = hasUnreadReactions();
     boolean hasMentions = hasUnreadMentions();
-    int unreadCount = getUnreadCount();
+    TdlibForumTopicManager.UnreadState forumUnreadState = forumUnreadState();
+    int unreadCount = getUnreadCount(forumUnreadState);
+    boolean isCounterMuted = forumUnreadState != null && forumUnreadState.unreadTopicCount > 0 ? !forumUnreadState.hasUnmutedUnreadTopics : !notificationsEnabled();
 
     reactionsCounter.setCount(hasReactions ? Tdlib.CHAT_MARKED_AS_UNREAD : 0, !notificationsEnabled(), allowAnimation && needAnimateChanges());
     mentionCounter.setCount(hasMentions ? Tdlib.CHAT_MARKED_AS_UNREAD : 0, false, allowAnimation && needAnimateChanges());
-    counter.setCount(hasMentions && unreadCount == 1 ? 0 : unreadCount, !notificationsEnabled(), allowAnimation && needAnimateChanges());
+    counter.setCount(hasMentions && unreadCount == 1 ? 0 : unreadCount, isCounterMuted, allowAnimation && needAnimateChanges());
+  }
+
+  public boolean updateForumUnreadState (long chatId) {
+    if (chat != null && chat.id == chatId && !isArchive()) {
+      setCounter(needAnimateChanges());
+      return true;
+    }
+    return false;
+  }
+
+  private @Nullable TdlibForumTopicManager.UnreadState forumUnreadState () {
+    if (isArchive() || isFailed() || getSource() != null || chat == null) {
+      return null;
+    }
+    return tdlib.forumUnreadState(chat.id);
   }
 
   public boolean needAnimateChanges () {
@@ -922,6 +940,10 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
   }
 
   public int getUnreadCount () {
+    return getUnreadCount(forumUnreadState());
+  }
+
+  private int getUnreadCount (@Nullable TdlibForumTopicManager.UnreadState forumUnreadState) {
     if (isFailed()) {
       return Tdlib.CHAT_FAILED;
     } else if (isArchive()) {
@@ -929,7 +951,8 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
     } else if (getSource() != null) {
       return 0;
     } else {
-      return chat.unreadCount > 0 ? chat.unreadCount : chat.isMarkedAsUnread ? Tdlib.CHAT_MARKED_AS_UNREAD : 0;
+      int unreadCount = forumUnreadState != null ? forumUnreadState.unreadTopicCount : chat.unreadCount;
+      return unreadCount > 0 ? unreadCount : chat.isMarkedAsUnread ? Tdlib.CHAT_MARKED_AS_UNREAD : 0;
     }
   }
 
@@ -1316,11 +1339,11 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
 
   private int textIconsPadding;
 
-  private static TextStyleProvider getTextStyleProvider (int chatListMode) {
+  public static TextStyleProvider getTextStyleProvider (int chatListMode) {
     return Paints.robotoStyleProvider(chatListMode == Settings.CHAT_MODE_3LINE ? 15 : 16);
   }
 
-  private static TextStyleProvider getTitleStyleProvider (int chatListMode) {
+  public static TextStyleProvider getTitleStyleProvider (int chatListMode) {
     return Paints.robotoStyleProvider(chatListMode == Settings.CHAT_MODE_3LINE ? 16 : 17);
   }
 
@@ -1332,9 +1355,25 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
     return textIconColorId;
   }
 
+  private @Nullable String lastMessageForumTopicName () {
+    if (chat == null || chat.lastMessage == null || !(chat.lastMessage.topicId instanceof TdApi.MessageTopicForum forumTopic) || !tdlib.isForum(chat.id)) {
+      return null;
+    }
+    TdlibForumTopicManager.Key key = new TdlibForumTopicManager.Key(chat.id, forumTopic.forumTopicId);
+    TdlibForumTopicManager.Entry entry = tdlib.topics().findOrRequest(key, (loaded, inPlace) -> {
+      if (!inPlace) {
+        tdlib.ui().post(() -> {
+          setPrefix();
+          currentViews.invalidate();
+        });
+      }
+    });
+    return entry != null && entry.value != null ? entry.value.info.name : tdlib.topics().cachedTopicName(key);
+  }
+
   private void setPrefix () {
     if ((flags & FLAG_HAS_PREFIX) != 0) {
-      final String prefix;
+      String prefix;
       boolean needSuffix = true;
       if (showDraft()) {
         TdApi.DraftMessage draftMessage = chat.draftMessage;
@@ -1351,6 +1390,13 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
           tdlib.senderName(chat.lastMessage, false, listMode == Settings.CHAT_MODE_2LINE);
       } else {
         prefix = null;
+      }
+
+      if (!showDraft()) {
+        String topicName = lastMessageForumTopicName();
+        if (!StringUtils.isEmpty(topicName)) {
+          prefix = StringUtils.isEmpty(prefix) ? topicName : Lang.getString(R.string.format_topicAndSender, topicName, prefix);
+        }
       }
 
       if (!StringUtils.isEmpty(prefix)) {
@@ -1534,38 +1580,29 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
     return visibleMessage;
   }
 
-  private void addIcon (int icon) {
-    if (icon != 0) {
-      if (textIconIds == null)
-        textIconIds = new IntList(2);
-      textIconIds.append(icon);
+  public static IntList buildPreviewIcons (ContentPreview preview, @Nullable TdApi.Message lastMessage, @Nullable IntList out) {
+    if (out != null) {
+      out.clear();
     }
-  }
-
-  private void setContentPreview (ContentPreview preview) {
-    if (textIconIds != null)
-      textIconIds.clear();
-    setTextValue(preview.buildText(true), preview.formattedText != null ? preview.formattedText.entities : null, preview.isTranslatable);
-    this.currentPreview = preview;
-    TdApi.Message lastMessage = chat != null ? chat.lastMessage : null;
+    IntList icons = out;
     if (preview.parentEmoji != null) {
-      addIcon(preview.parentEmoji.iconRepresentation);
-    } else if (lastMessage != null && (lastMessage.isChannelPost || getPrefixIconCount() == 0)) {
+      icons = appendIcon(icons, preview.parentEmoji.iconRepresentation);
+    } else if (lastMessage != null) {
       boolean needShareIcon = false;
       if (lastMessage.forwardInfo != null) {
         TdApi.MessageOrigin origin = lastMessage.forwardInfo.origin;
         switch (origin.getConstructor()) {
           case TdApi.MessageOriginChannel.CONSTRUCTOR:
-            needShareIcon = chat.id != ((TdApi.MessageOriginChannel) origin).chatId;
+            needShareIcon = lastMessage.chatId != ((TdApi.MessageOriginChannel) origin).chatId;
             break;
           case TdApi.MessageOriginHiddenUser.CONSTRUCTOR:
             needShareIcon = true;
             break;
           case TdApi.MessageOriginUser.CONSTRUCTOR:
-            needShareIcon = Td.getSenderUserId(chat.lastMessage) != ((TdApi.MessageOriginUser) origin).senderUserId;
+            needShareIcon = Td.getSenderUserId(lastMessage) != ((TdApi.MessageOriginUser) origin).senderUserId;
             break;
           case TdApi.MessageOriginChat.CONSTRUCTOR:
-            needShareIcon = Td.getSenderId(chat.lastMessage) != ((TdApi.MessageOriginChat) origin).senderChatId;
+            needShareIcon = Td.getSenderId(lastMessage) != ((TdApi.MessageOriginChat) origin).senderChatId;
             break;
           default:
             Td.assertMessageOrigin_f2224a59();
@@ -1573,19 +1610,39 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
         }
       }
       if (needShareIcon) {
-        addIcon(R.drawable.baseline_share_arrow_16);
+        icons = appendIcon(icons, R.drawable.baseline_share_arrow_16);
       } else if (lastMessage.importInfo != null) {
-        addIcon(R.drawable.templarian_baseline_import_16);
+        icons = appendIcon(icons, R.drawable.templarian_baseline_import_16);
       } else if (lastMessage.replyTo != null && lastMessage.replyTo.getConstructor() == TdApi.MessageReplyToMessage.CONSTRUCTOR) {
         TdApi.MessageReplyToMessage replyToMessage = (TdApi.MessageReplyToMessage) lastMessage.replyTo;
         if (replyToMessage.chatId != lastMessage.chatId) {
-          addIcon(R.drawable.baseline_reply_16);
+          icons = appendIcon(icons, R.drawable.baseline_reply_16);
         }
       }
     }
     if (preview.emoji != null) {
-      addIcon(preview.emoji.iconRepresentation);
+      icons = appendIcon(icons, preview.emoji.iconRepresentation);
     }
+    return icons;
+  }
+
+  private static IntList appendIcon (@Nullable IntList icons, int icon) {
+    if (icon == 0) {
+      return icons;
+    }
+    if (icons == null) {
+      icons = new IntList(2);
+    }
+    icons.append(icon);
+    return icons;
+  }
+
+  private void setContentPreview (ContentPreview preview) {
+    if (textIconIds != null)
+      textIconIds.clear();
+    setTextValue(preview.buildText(true), preview.formattedText != null ? preview.formattedText.entities : null, preview.isTranslatable);
+    this.currentPreview = preview;
+    textIconIds = buildPreviewIcons(preview, chat != null ? chat.lastMessage : null, textIconIds);
     this.textIconColorId = ColorId.chatListIcon;
 
     if ((isGroup() || isSupergroup()) && !preview.hideAuthor) {
@@ -1593,7 +1650,7 @@ public class TGChat implements TdlibStatusManager.HelperTarget, ContentPreview.R
     } else if (chat.lastMessage != null && Td.isCall(chat.lastMessage.content)) {
       if (textIconIds != null)
         textIconIds.clear();
-      addIcon(CallItem.getSubtitleIcon((TdApi.MessageCall) chat.lastMessage.content, TD.isOut(chat.lastMessage)));
+      textIconIds = appendIcon(textIconIds, CallItem.getSubtitleIcon((TdApi.MessageCall) chat.lastMessage.content, TD.isOut(chat.lastMessage)));
       textIconColorId = CallItem.getSubtitleIconColorId((TdApi.MessageCall) chat.lastMessage.content);
     }
 

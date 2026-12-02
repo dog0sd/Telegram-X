@@ -162,10 +162,19 @@ public class TdlibNotification implements Comparable<TdlibNotification> {
     return notification.type.getConstructor() == TdApi.NotificationTypeNewMessage.CONSTRUCTOR ? ((TdApi.NotificationTypeNewMessage) notification.type).message : null;
   }
 
+  @Nullable
+  public TdApi.MessageTopicForum findForumTopicId () {
+    TdApi.Message message = findMessage();
+    return message != null && message.topicId instanceof TdApi.MessageTopicForum forumTopic ? forumTopic : null;
+  }
+
   public boolean canMergeWith (@Nullable TdlibNotification n) {
     if (n != null && notification.type.getConstructor() == TdApi.NotificationTypeNewMessage.CONSTRUCTOR && n.notification.type.getConstructor() == TdApi.NotificationTypeNewMessage.CONSTRUCTOR) {
       TdApi.Message m = ((TdApi.NotificationTypeNewMessage) notification.type).message;
       TdApi.Message other = ((TdApi.NotificationTypeNewMessage) n.notification.type).message;
+      if (!Td.equalsTo(m.topicId, other.topicId)) {
+        return false;
+      }
       return m.chatId == other.chatId && Td.equalsTo(m.senderId, other.senderId) && (m.mediaAlbumId != 0 && m.mediaAlbumId == other.mediaAlbumId) || (m.forwardInfo != null && other.forwardInfo != null && m.date == other.date);
     }
     return false;

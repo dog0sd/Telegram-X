@@ -845,7 +845,7 @@ public class MainActivity extends BaseActivity implements GlobalAccountListener,
       }
       long messageId = intent.getLongExtra("message_id", 0);
       if (accountId != TdlibAccount.NO_ID && chatId != 0) {
-        openMessagesController(accountId, chatId, messageId);
+        openMessagesController(accountId, chatId, Td.restoreMessageTopic(intent.getExtras(), "topic_id"), messageId);
         return true;
       } else {
         Log.e("Cannot open chat, no information found: %s", intent);
@@ -1474,13 +1474,14 @@ public class MainActivity extends BaseActivity implements GlobalAccountListener,
     }
   }
 
-  private void openMessagesController (int accountId, long chatId, long specificMessageId) {
-    openMessagesController(accountId, chatId, specificMessageId, false);
+  private void openMessagesController (int accountId, long chatId, @Nullable TdApi.MessageTopic topicId, long specificMessageId) {
+    openMessagesController(accountId, chatId, topicId, specificMessageId, false);
   }
 
   private void openMessagesController (
     int accountId,
     long chatId,
+    @Nullable TdApi.MessageTopic topicId,
     long specificMessageId,
     boolean startCall
   ) {
@@ -1490,6 +1491,7 @@ public class MainActivity extends BaseActivity implements GlobalAccountListener,
       handler.post(() -> {
         final TdlibContext context = new TdlibContext(this, tdlib);
         final TdlibUi.ChatOpenParameters params = new TdlibUi.ChatOpenParameters().onDone(tdlib::decrementUiReferenceCount);
+        params.messageTopic(topicId);
         if (specificMessageId != 0)
           params.highlightMessage(new MessageId(chatId, specificMessageId));
         if (startCall) {
@@ -1519,7 +1521,7 @@ public class MainActivity extends BaseActivity implements GlobalAccountListener,
       ((MessagesController) current).compareChat(chatId)) {
       current.tdlib().context().calls().makeCall(current, userId, null);
     } else {
-      openMessagesController(accountId, chatId, 0, true);
+      openMessagesController(accountId, chatId, null, 0, true);
     }
   }
 
@@ -1678,7 +1680,7 @@ public class MainActivity extends BaseActivity implements GlobalAccountListener,
     Tdlib tdlib = TdlibManager.instance().calls().getCurrentCallTdlib();
 
     if (call != null && openChat) {
-      openMessagesController(tdlib.id(), ChatId.fromUserId(call.userId), 0);
+      openMessagesController(tdlib.id(), ChatId.fromUserId(call.userId), null, 0);
       return;
     }
 

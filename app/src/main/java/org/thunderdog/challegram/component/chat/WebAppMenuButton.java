@@ -48,11 +48,12 @@ public class WebAppMenuButton extends View implements FactorAnimator.Target {
   private static final float MARGIN_START = 8f;
   private static final float MARGIN_END = 2f;
   private static final float ICON_PADDING = 7f;
-  private static final float TEXT_GAP = 6f;
-  private static final float TEXT_PADDING_END = 12f;
+  private static final float TEXT_PADDING = 12f;
   private static final float TEXT_SIZE = 15f;
   private static final float PRESSED_OVERLAY_ALPHA = .15f;
   private static final long ANIMATION_DURATION = 180L;
+
+  private static final String ELLIPSIS = "\u2026";
 
   private static final int ANIMATOR_EXPAND = 0;
   private static final int ANIMATOR_PRESS = 1;
@@ -95,9 +96,9 @@ public class WebAppMenuButton extends View implements FactorAnimator.Target {
   }
 
   private void updateDisplayText () {
-    float maxTextWidth = maxWidth - getCollapsedWidth() - getTextExtraWidth();
+    float maxTextWidth = maxWidth - Screen.dp(MARGIN_START) - Screen.dp(MARGIN_END) - Screen.dp(TEXT_PADDING) * 2;
     CharSequence ellipsized = StringUtils.isEmpty(text) || maxTextWidth <= 0 ? null : TextUtils.ellipsize(text, getTextPaint(), maxTextWidth, TextUtils.TruncateAt.END);
-    String displayText = StringUtils.isEmpty(ellipsized) ? null : ellipsized.toString();
+    String displayText = StringUtils.isEmpty(ellipsized) || ELLIPSIS.contentEquals(ellipsized) ? null : ellipsized.toString();
     if (StringUtils.equalsOrBothEmpty(this.displayText, displayText)) {
       return;
     }
@@ -114,21 +115,17 @@ public class WebAppMenuButton extends View implements FactorAnimator.Target {
     return Screen.dp(MARGIN_START) + (int) getPillWidth() + Screen.dp(MARGIN_END);
   }
 
-  private int getCollapsedWidth () {
-    return Screen.dp(MARGIN_START) + (int) getCollapsedPillWidth() + Screen.dp(MARGIN_END);
-  }
-
-  private float getTextExtraWidth () {
-    return Screen.dp(TEXT_GAP) + Screen.dp(TEXT_PADDING_END) - Screen.dp(ICON_PADDING);
-  }
-
   private float getCollapsedPillWidth () {
     return Screen.dp(ICON_PADDING) * 2 + icon.getMinimumWidth();
   }
 
+  private float getExpandedPillWidth () {
+    return displayText != null ? Math.max(getCollapsedPillWidth(), textWidth + Screen.dp(TEXT_PADDING) * 2) : getCollapsedPillWidth();
+  }
+
   private float getPillWidth () {
-    float expandedExtra = displayText != null ? textWidth + getTextExtraWidth() : 0f;
-    return getCollapsedPillWidth() + expandedExtra * expandAnimator.getFloatValue();
+    float collapsed = getCollapsedPillWidth();
+    return collapsed + (getExpandedPillWidth() - collapsed) * expandAnimator.getFloatValue();
   }
 
   private TextPaint getTextPaint () {
@@ -187,21 +184,21 @@ public class WebAppMenuButton extends View implements FactorAnimator.Target {
       c.drawRoundRect(rectF, radius, radius, Paints.fillingPaint(ColorUtils.alphaColor(PRESSED_OVERLAY_ALPHA * pressFactor, contentColor)));
     }
 
-    float iconWidth = icon.getMinimumWidth();
-    float iconLeft = rtl ? rectF.right - Screen.dp(ICON_PADDING) - iconWidth : rectF.left + Screen.dp(ICON_PADDING);
-    Drawables.draw(c, icon, iconLeft, rectF.centerY() - icon.getMinimumHeight() / 2f, Paints.getPorterDuffPaint(contentColor));
-
-    float expandFactor = expandAnimator.getFloatValue();
-    if (displayText == null || expandFactor == 0f) {
+    float expandFactor = displayText != null ? expandAnimator.getFloatValue() : 0f;
+    float iconAlpha = 1f - expandFactor;
+    if (iconAlpha > 0f) {
+      float iconLeft = rectF.centerX() - icon.getMinimumWidth() / 2f;
+      Drawables.draw(c, icon, iconLeft, rectF.centerY() - icon.getMinimumHeight() / 2f, Paints.getPorterDuffPaint(ColorUtils.alphaColor(iconAlpha, contentColor)));
+    }
+    if (expandFactor == 0f) {
       return;
     }
     TextPaint paint = getTextPaint();
     paint.setColor(ColorUtils.alphaColor(expandFactor, contentColor));
-    float textLeft = rtl ? iconLeft - Screen.dp(TEXT_GAP) - textWidth : iconLeft + iconWidth + Screen.dp(TEXT_GAP);
     float baseline = rectF.centerY() - (paint.descent() + paint.ascent()) / 2f;
     c.save();
     c.clipRect(rectF);
-    c.drawText(displayText, textLeft, baseline, paint);
+    c.drawText(displayText, rectF.centerX() - textWidth / 2f, baseline, paint);
     c.restore();
   }
 }

@@ -47,6 +47,7 @@ import org.thunderdog.challegram.component.base.TogglerView;
 import org.thunderdog.challegram.component.chat.DetachedChatHeaderView;
 import org.thunderdog.challegram.component.chat.MessagePreviewView;
 import org.thunderdog.challegram.component.chat.MessagesManager;
+import org.thunderdog.challegram.component.dialogs.FoundTopicView;
 import org.thunderdog.challegram.component.inline.CustomResultView;
 import org.thunderdog.challegram.component.sharedmedia.MediaSmallView;
 import org.thunderdog.challegram.component.user.UserView;
@@ -56,6 +57,7 @@ import org.thunderdog.challegram.data.InlineResult;
 import org.thunderdog.challegram.data.InlineResultCommon;
 import org.thunderdog.challegram.data.PageBlock;
 import org.thunderdog.challegram.data.PageBlockFile;
+import org.thunderdog.challegram.data.TGFoundTopic;
 import org.thunderdog.challegram.mediaview.data.MediaItem;
 import org.thunderdog.challegram.mediaview.paint.ColorPaletteView;
 import org.thunderdog.challegram.mediaview.paint.widget.ColorToneView;
@@ -1600,6 +1602,10 @@ public class SettingsAdapter extends RecyclerView.Adapter<SettingHolder> impleme
       }
       case ListItem.TYPE_REACTION_ADD: {
         ((ReactionAddView) holder.itemView).set(item.getString(), item.isSelected());
+        break;
+      }
+      case ListItem.TYPE_FOUND_TOPIC: {
+        ((FoundTopicView) holder.itemView).setTopic((TGFoundTopic) item.getData());
         break;
       }
       case ListItem.TYPE_EMBED_STICKER: {

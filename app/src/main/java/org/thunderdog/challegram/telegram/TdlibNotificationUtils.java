@@ -370,17 +370,18 @@ public class TdlibNotificationUtils {
     int notificationId,
     int accountId,
     long forLocalChatId,
+    @Nullable TdApi.MessageTopic topicId,
     long specificMessageId
   ) {
     return newActivityIntent(
       notificationId,
-      newCoreIntent(accountId, forLocalChatId, specificMessageId),
+      newCoreIntent(accountId, forLocalChatId, topicId, specificMessageId),
       Intents.mutabilityFlags(true)
     );
   }
 
-  static Intent newCoreIntent (int accountId, long forLocalChatId, long specificMessageId) {
-    return forLocalChatId != 0 ? Intents.valueOfLocalChatId(accountId, forLocalChatId, specificMessageId) : Intents.valueOfMain(accountId);
+  static Intent newCoreIntent (int accountId, long forLocalChatId, @Nullable TdApi.MessageTopic topicId, long specificMessageId) {
+    return forLocalChatId != 0 ? Intents.valueOfLocalChatId(accountId, forLocalChatId, topicId, specificMessageId) : Intents.valueOfMain(accountId);
   }
 
   private static final String KEY_PREFIX_SHORTCUT = "tgx_ns_";
@@ -411,6 +412,7 @@ public class TdlibNotificationUtils {
     String shortcutId,
     CharSequence title,
     long localChatId,
+    @Nullable TdApi.MessageTopic topicId,
     long messageId,
     @Nullable Bitmap icon
   ) {
@@ -425,7 +427,7 @@ public class TdlibNotificationUtils {
       .setIsConversation()
       .setLongLived(true)
       .setShortLabel(title)
-      .setIntent(newCoreIntent(accountId, localChatId, messageId))
+      .setIntent(newCoreIntent(accountId, localChatId, topicId, messageId))
       .setIcon(chatIcon)
       .build();
   }
@@ -526,6 +528,7 @@ public class TdlibNotificationUtils {
       shortcutId,
       tdlib.chatTitle(chat),
       tdlib.settings().getLocalChatId(chat.id),
+      null,
       0,
       buildLargeIcon(tdlib, chat, false)
     ));

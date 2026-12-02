@@ -1918,6 +1918,8 @@ public class ProfileController extends ViewController<ProfileController.Args> im
               view.setData(R.string.ChatHistoryHidden);
               break;
           }
+        } else if (itemId == R.id.btn_forumSettings) {
+          view.setData(tdlib.isForum(chat.id) ? R.string.On : R.string.Off);
         } else if (itemId == R.id.btn_chatPermissions) {
           IntRange range = Td.count(chat.permissions, tdlib.isForum(chat.id));
           view.setData(Lang.plural(R.string.xPermissions, range.getStart(), range.getEndInclusive()));
@@ -3317,6 +3319,20 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     }
   }
 
+  private boolean canToggleForum () {
+    return mode == Mode.EDIT_SUPERGROUP && supergroup != null && !supergroup.isChannel && !supergroup.isDirectMessagesGroup && TD.isCreator(supergroup.status) && (supergroup.isForum || !supergroup.hasLinkedChat);
+  }
+
+  private boolean canOpenForumSettings () {
+    return canToggleForum() || mode == Mode.EDIT_SUPERGROUP && supergroup != null && supergroup.isForum && (tdlib.canManageTopics(chat.id) || tdlib.canRestrictMembers(chat.id));
+  }
+
+  private void openForumSettings () {
+    ForumSettingsController c = new ForumSettingsController(context, tdlib);
+    c.setArguments(new ForumSettingsController.Args(chat.id));
+    navigateTo(c);
+  }
+
   private void toggleHideMembers (View v) {
     boolean canToggleHideMembers =
       (supergroupFull != null && supergroupFull.canHideMembers) ||
@@ -4021,6 +4037,11 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       items.add(new ListItem(ListItem.TYPE_DESCRIPTION, 0, 0, mode == Mode.EDIT_CHANNEL ? R.string.RestrictSavingChannelHint : R.string.RestrictSavingGroupHint));
       added = false;
     }
+    if (canOpenForumSettings()) {
+      items.add(new ListItem(added ? ListItem.TYPE_SEPARATOR_FULL : ListItem.TYPE_SHADOW_TOP));
+      items.add(new ListItem(ListItem.TYPE_VALUED_SETTING, R.id.btn_forumSettings, 0, R.string.Topics));
+      added = true;
+    }
     if (tdlib.canToggleAllHistory(chat)) {
       items.add(new ListItem(added ? ListItem.TYPE_SEPARATOR_FULL : ListItem.TYPE_SHADOW_TOP));
       items.add(new ListItem(ListItem.TYPE_VALUED_SETTING, R.id.btn_prehistoryMode, 0, R.string.ChatHistory));
@@ -4255,6 +4276,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       case Mode.EDIT_SUPERGROUP: {
         baseAdapter.updateValuedSettingById(R.id.btn_channelType);
         baseAdapter.updateValuedSettingById(R.id.btn_linkedChat);
+        baseAdapter.updateValuedSettingById(R.id.btn_forumSettings);
         checkPrehistory();
         break;
       }
@@ -4919,6 +4941,8 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       toggleAggressiveAntiSpam(v);
     } else if (viewId == R.id.btn_toggleHideMembers) {
       toggleHideMembers(v);
+    } else if (viewId == R.id.btn_forumSettings) {
+      openForumSettings();
     } else if (viewId == R.id.btn_toggleProtection) {
       toggleContentProtection(v);
     } else if (viewId == R.id.btn_toggleJoinByRequest) {
@@ -6091,7 +6115,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
   public static final int SYNC_TAB_COUNT = 3;
   private static TdApi.SearchMessagesFilter[] filtersOrder, filtersOrder2;
 
-  private static boolean isSyncTab (TdApi.SearchMessagesFilter filter) {
+  public static boolean isSyncTab (TdApi.SearchMessagesFilter filter) {
     //noinspection SwitchIntDef
     switch (filter.getConstructor()) {
       case TdApi.SearchMessagesFilterPhotoAndVideo.CONSTRUCTOR:

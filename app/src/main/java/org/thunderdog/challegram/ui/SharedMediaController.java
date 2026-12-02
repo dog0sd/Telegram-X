@@ -510,7 +510,7 @@ public class SharedMediaController extends SharedBaseController<MediaItem> imple
       c.show();
     } else if (actionId == R.id.btn_showInChat) {
       TdApi.Message message = ((MediaItem) ((ListItem) arg).getData()).getMessage();
-      tdlib.ui().openChat(this, message.chatId, new TdlibUi.ChatOpenParameters().highlightMessage(message).passcodeUnlocked());
+      tdlib.ui().openChat(this, message.chatId, new TdlibUi.ChatOpenParameters().highlightMessage(message).passcodeUnlocked().messageTopic(topicId));
     }
   }
 

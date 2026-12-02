@@ -829,7 +829,7 @@ public class MainController extends ViewPagerController<Void> implements Menu, M
 
   @Override
   protected int getChatSearchFlags () {
-    return SearchManager.FLAG_NEED_TOP_CHATS | SearchManager.FLAG_NEED_MESSAGES | SearchManager.FLAG_NEED_GLOBAL_SEARCH;
+    return SearchManager.FLAG_NEED_TOP_CHATS | SearchManager.FLAG_NEED_MESSAGES | SearchManager.FLAG_NEED_GLOBAL_SEARCH | SearchManager.FLAG_NEED_TOPICS;
   }
 
   @Override

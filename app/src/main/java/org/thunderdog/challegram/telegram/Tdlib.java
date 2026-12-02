@@ -78,6 +78,7 @@ import org.thunderdog.challegram.tool.Strings;
 import org.thunderdog.challegram.tool.TGCountry;
 import org.thunderdog.challegram.tool.UI;
 import org.thunderdog.challegram.ui.EditRightsController;
+import org.thunderdog.challegram.ui.MessagesController;
 import org.thunderdog.challegram.unsorted.AppContext;
 import org.thunderdog.challegram.unsorted.DeviceTokenRetrieverInstance;
 import org.thunderdog.challegram.unsorted.Passcode;
@@ -476,6 +477,8 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
   private long connectionLossTime = SystemClock.uptimeMillis();
 
   private final Map<String, TdlibCounter> counters = new HashMap<>();
+  private final Map<String, ServerCounter> serverCounters = new HashMap<>();
+  private final TdlibForumTopicManager.UnreadStateListener forumUnreadStateListener = this::onForumUnreadStateChanged;
   private final TdlibBadgeCounter tempCounter = new TdlibBadgeCounter();
   private final TdlibBadgeCounter unreadCounter = new TdlibBadgeCounter();
 
@@ -549,6 +552,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
       ms = SystemClock.uptimeMillis();
     }
     this.topics = new TdlibForumTopicManager(this);
+    this.topics.addUnreadStateListener(forumUnreadStateListener);
     if (needMeasure) {
       Log.v("INITIALIZATION: Tdlib.topics -> %dms", SystemClock.uptimeMillis() - ms);
       ms = SystemClock.uptimeMillis();
@@ -3405,6 +3409,78 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     return supergroup != null && supergroup.isForum;
   }
 
+  public @Nullable TdlibForumTopicManager.UnreadState forumUnreadState (long chatId) {
+    if (!isForum(chatId)) {
+      return null;
+    }
+    TdlibForumTopicManager.UnreadState state = topics.unreadState(chatId);
+    return state == null && topics.isUnreadStatePending(chatId) ? TdlibForumTopicManager.UnreadState.EMPTY : state;
+  }
+
+  public int chatUnreadCount (@NonNull TdApi.Chat chat) {
+    TdlibForumTopicManager.UnreadState forumUnreadState = forumUnreadState(chat.id);
+    return forumUnreadState != null ? forumUnreadState.unreadTopicCount : chat.unreadCount;
+  }
+
+  public @Nullable TdApi.ForumTopic forumTopic (long chatId, @Nullable TdApi.MessageTopic topicId) {
+    if (topicId instanceof TdApi.MessageTopicForum forumTopic) {
+      TdlibForumTopicManager.Entry entry = topics().findOrRequest(new TdlibForumTopicManager.Key(chatId, forumTopic.forumTopicId), null);
+      return entry != null ? entry.value : null;
+    }
+    return null;
+  }
+
+  public boolean canManageTopics (long chatId) {
+    TdApi.ChatMemberStatus status = chatStatus(chatId);
+    if (status == null) {
+      return false;
+    }
+    return switch (status.getConstructor()) {
+      case TdApi.ChatMemberStatusCreator.CONSTRUCTOR -> true;
+      case TdApi.ChatMemberStatusAdministrator.CONSTRUCTOR ->
+        ((TdApi.ChatMemberStatusAdministrator) status).rights.canManageTopics;
+      default -> false;
+    };
+  }
+
+  public boolean canCreateTopics (long chatId) {
+    if (canManageTopics(chatId)) {
+      return true;
+    }
+    TdApi.Chat chat = chat(chatId);
+    TdApi.ChatMemberStatus status = chatStatus(chatId);
+    return chat != null && chat.permissions.canCreateTopics && status != null && status.getConstructor() == TdApi.ChatMemberStatusMember.CONSTRUCTOR;
+  }
+
+  public boolean canEditTopic (TdApi.ForumTopicInfo info) {
+    return canManageTopics(info.chatId) || info.isOutgoing;
+  }
+
+  public boolean canPinTopic (TdApi.ForumTopicInfo info) {
+    return !info.isGeneral && canManageTopics(info.chatId);
+  }
+
+  public boolean canDeleteTopic (TdApi.ForumTopicInfo info) {
+    return !info.isGeneral && (canDeleteMessages(info.chatId) || info.isOutgoing);
+  }
+
+  public boolean canToggleGeneralTopicHidden (TdApi.ForumTopicInfo info) {
+    return info.isGeneral && canManageTopics(info.chatId);
+  }
+
+  public static boolean isForumTopicRestricted (@Nullable TdApi.ForumTopicInfo info) {
+    return info != null && (info.isClosed || (info.isGeneral && info.isHidden));
+  }
+
+  public boolean isForumTopicWriteBlocked (@Nullable TdApi.ForumTopicInfo info) {
+    return isForumTopicRestricted(info) && !canEditTopic(info);
+  }
+
+  public boolean isForumTopicWriteBlocked (long chatId, @Nullable TdApi.MessageTopic topicId) {
+    TdApi.ForumTopic topic = forumTopic(chatId, topicId);
+    return topic != null && isForumTopicWriteBlocked(topic.info);
+  }
+
   public @Nullable TdApi.BlockList chatBlockList (TdApi.Chat chat) {
     return chat != null ? chatBlockList(chat.id) : null;
   }
@@ -4008,6 +4084,23 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
       if (!hasPasscode(chat) && chat.lastMessage != null) {
         client().send(new TdApi.ViewMessages(chatId, new long[] {chat.lastMessage.id}, source, true), okHandler(after));
       }
+    }
+  }
+
+  public void markForumTopicAsRead (@NonNull TdApi.ForumTopic topic) {
+    final long chatId = topic.info.chatId;
+    final int forumTopicId = topic.info.forumTopicId;
+    if (topic.unreadMentionCount > 0) {
+      send(new TdApi.ReadAllForumTopicMentions(chatId, forumTopicId), typedOkHandler());
+    }
+    if (topic.unreadReactionCount > 0) {
+      send(new TdApi.ReadAllForumTopicReactions(chatId, forumTopicId), typedOkHandler());
+    }
+    if (topic.unreadPollVoteCount > 0) {
+      send(new TdApi.ReadAllForumTopicPollVotes(chatId, forumTopicId), typedOkHandler());
+    }
+    if (topic.lastMessage != null && (topic.unreadCount > 0 || !TdlibForumTopicManager.isFullyRead(topic.lastMessage, topic.lastReadInboxMessageId))) {
+      send(new TdApi.ViewMessages(chatId, new long[] {topic.lastMessage.id}, new TdApi.MessageSourceForumTopicHistory(), true), typedOkHandler());
     }
   }
 
@@ -4701,6 +4794,21 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     }
   }
 
+  public boolean isForumTopicFocused (long chatId, int forumTopicId) {
+    synchronized (chatOpenMutex) {
+      ArrayList<ViewController<?>> controllers = openedChats.get(chatId);
+      if (controllers != null) {
+        for (ViewController<?> controller : controllers) {
+          if (controller instanceof MessagesController messages && messages.isFocused() && !messages.inPreviewMode() &&
+            messages.getMessageTopicId() instanceof TdApi.MessageTopicForum topic && topic.forumTopicId == forumTopicId) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
   public void closeChat (final long chatId, final ViewController<?> controller, boolean needDelay) {
     if (needDelay) {
       ui().postDelayed(() -> closeChatImpl(chatId, controller), 1000);
@@ -5305,6 +5413,69 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
 
   public void setChatNotificationSettings (long chatId, TdApi.ChatNotificationSettings settings) {
     client().send(new TdApi.SetChatNotificationSettings(chatId, settings), okHandler());
+  }
+
+  public void setForumTopicNotificationSettings (long chatId, int forumTopicId, TdApi.ChatNotificationSettings settings) {
+    setForumTopicNotificationSettings(chatId, forumTopicId, settings, null);
+  }
+
+  public void setForumTopicNotificationSettings (long chatId, int forumTopicId, TdApi.ChatNotificationSettings settings, @Nullable Runnable after) {
+    send(new TdApi.SetForumTopicNotificationSettings(chatId, forumTopicId, settings), typedOkHandler(after));
+  }
+
+  public boolean isForumTopicMuted (long chatId, TdApi.ForumTopic topic) {
+    TdApi.ChatNotificationSettings settings = topic.notificationSettings;
+    if (settings == null) {
+      return false;
+    }
+    if (settings.useDefaultMuteFor) {
+      TdApi.Chat chat = chat(chatId);
+      if (chat != null && !chat.notificationSettings.useDefaultMuteFor) {
+        return chat.notificationSettings.muteFor > 0;
+      }
+      TdApi.ScopeNotificationSettings scope = scopeNotificationSettings(chatId);
+      return scope != null && scope.muteFor > 0;
+    }
+    return settings.muteFor > 0;
+  }
+
+  public void toggleForumTopicIsClosed (long chatId, int forumTopicId, boolean isClosed) {
+    send(new TdApi.ToggleForumTopicIsClosed(chatId, forumTopicId, isClosed), (ok, error) -> {
+      if (error != null) {
+        UI.showError(error);
+      } else {
+        UI.showToast(isClosed ? R.string.TopicClosed : R.string.TopicReopened, Toast.LENGTH_SHORT);
+      }
+    });
+  }
+
+  public void toggleForumTopicIsPinned (long chatId, int forumTopicId, boolean isPinned) {
+    toggleForumTopicIsPinned(chatId, forumTopicId, isPinned, null);
+  }
+
+  public void toggleForumTopicIsPinned (long chatId, int forumTopicId, boolean isPinned, @Nullable Runnable after) {
+    send(new TdApi.ToggleForumTopicIsPinned(chatId, forumTopicId, isPinned), typedOkHandler(after));
+  }
+
+  public void toggleGeneralForumTopicIsHidden (long chatId, boolean isHidden) {
+    toggleGeneralForumTopicIsHidden(chatId, isHidden, null);
+  }
+
+  public void toggleGeneralForumTopicIsHidden (long chatId, boolean isHidden, @Nullable Runnable after) {
+    send(new TdApi.ToggleGeneralForumTopicIsHidden(chatId, isHidden), typedOkHandler(after));
+  }
+
+  public void deleteForumTopic (long chatId, int forumTopicId, @Nullable Runnable after) {
+    send(new TdApi.DeleteForumTopic(chatId, forumTopicId), (ok, error) -> {
+      if (error != null) {
+        UI.showError(error);
+      } else {
+        UI.showToast(R.string.TopicDeleted, Toast.LENGTH_SHORT);
+        if (after != null) {
+          ui().post(after);
+        }
+      }
+    });
   }
 
   public void setMuteForSync (long chatId, int muteFor) {
@@ -7621,6 +7792,13 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     if (update.message.content.getConstructor() == TdApi.MessageCall.CONSTRUCTOR) {
       updateSuitableCallLogInformation(update.message.chatId, update.message.isOutgoing, update.message);
     }
+
+    topics.updateNewMessage(update.message);
+
+    if (update.message.isOutgoing && update.message.sendingState == null &&
+      update.message.content.getConstructor() == TdApi.MessageForumTopicIsClosedToggled.CONSTRUCTOR) {
+      readMessages(update.message.chatId, new long[] {update.message.id}, new TdApi.MessageSourceForumTopicHistory());
+    }
   }
 
   private void updateChatWelcomeMessages (TdApi.UpdateChatWelcomeMessages update) {
@@ -7634,6 +7812,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
 
     notifyMessageSendCallbacks(update.message.chatId, update.oldMessageId);
 
+    topics.updateMessageSendSucceeded(update.message, update.oldMessageId);
     listeners.updateMessageSendSucceeded(update);
 
     notificationManager.onUpdateMessageSendSucceeded(update);
@@ -7786,6 +7965,9 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
 
     Arrays.sort(update.messageIds);
 
+    if (update.isPermanent) {
+      topics.updateMessagesDeleted(update.chatId, update.messageIds);
+    }
     listeners.updateMessagesDeleted(update);
 
     context.global().notifyUpdateMessagesDeleted(this, update);
@@ -8178,6 +8360,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     }
     if (chatListChange != null) {
       listeners.updateChatPosition(update, chatListChange);
+      refreshServerCountersIfForum(update.chatId);
     }
   }
 
@@ -8421,6 +8604,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
       chatLists = chatListsImpl(chat.positions);
     }
     listeners.updateChatReadInbox(update, availabilityChanged, chat, chatLists);
+    refreshServerCountersIfForum(update.chatId);
   }
 
   @TdlibThread
@@ -8513,6 +8697,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
   @TdlibThread
   private void updateForumTopic (TdApi.UpdateForumTopic update) {
     topics.updateForumTopic(update);
+    notifications().onForumTopicRead(update);
     listeners.updateForumTopic(update);
   }
 
@@ -8561,6 +8746,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
     }
 
     listeners.updateChatIsMarkedAsUnread(update);
+    refreshServerCountersIfForum(update.chatId);
   }
 
   @TdlibThread
@@ -8961,6 +9147,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
 
     listeners.updateNotificationSettings(update);
     notificationManager.onUpdateNotificationSettings(update, chatId, oldNotificationSettings);
+    refreshServerCountersIfForum(chatId);
   }
 
   @TdlibThread
@@ -9260,16 +9447,114 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
 
   @TdlibThread
   private void updateUnreadMessageCount (TdApi.UpdateUnreadMessageCount update) {
-    if (setUnreadCounters(update.chatList, update.unreadCount, update.unreadUnmutedCount) && tempCounter.reset(this)) {
-      ui().sendMessage(ui().obtainMessage(MSG_ACTION_DISPATCH_UNREAD_COUNTER, tempCounter.getCount(), tempCounter.isMuted() ? 1 : 0, update.chatList));
-    }
+    ServerCounter serverCounter = serverCounter(update.chatList);
+    serverCounter.counter.messageCount = update.unreadCount;
+    serverCounter.counter.messageUnmutedCount = update.unreadUnmutedCount;
+    applyServerCounter(serverCounter);
   }
 
   @TdlibThread
   private void updateUnreadChatCount (TdApi.UpdateUnreadChatCount update) {
-    if (setUnreadChatCounters(update.chatList, update.totalCount, update.unreadCount, update.unreadUnmutedCount, update.markedAsUnreadCount, update.markedAsUnreadUnmutedCount) && tempCounter.reset(this)) {
-      ui().sendMessage(ui().obtainMessage(MSG_ACTION_DISPATCH_UNREAD_COUNTER, tempCounter.getCount(), tempCounter.isMuted() ? 1 : 0, update.chatList));
+    ServerCounter serverCounter = serverCounter(update.chatList);
+    serverCounter.counter.setChatCounters(update.totalCount, update.unreadCount, update.unreadUnmutedCount, update.markedAsUnreadCount, update.markedAsUnreadUnmutedCount);
+    applyServerCounter(serverCounter);
+  }
+
+  private static final class ServerCounter {
+    final TdApi.ChatList chatList;
+    final TdlibCounter counter = new TdlibCounter(-1, -1, -1, -1, -1, -1, -1);
+
+    ServerCounter (TdApi.ChatList chatList) {
+      this.chatList = chatList;
     }
+  }
+
+  @TdlibThread
+  private ServerCounter serverCounter (TdApi.ChatList chatList) {
+    return serverCounters.computeIfAbsent(TD.makeChatListKey(chatList), key -> new ServerCounter(chatList));
+  }
+
+  @TdlibThread
+  private void applyServerCounter (ServerCounter serverCounter) {
+    TdlibCounter server = serverCounter.counter;
+    TdlibCounter correction = forumCounterCorrection(serverCounter.chatList);
+    boolean isChanged = false;
+    if (server.messageCount != -1) {
+      isChanged = setUnreadCounters(serverCounter.chatList,
+        Math.max(server.messageCount + correction.messageCount, 0),
+        Math.max(server.messageUnmutedCount + correction.messageUnmutedCount, 0)
+      );
+    }
+    if (server.totalChatCount != -1) {
+      isChanged = setUnreadChatCounters(serverCounter.chatList,
+        server.totalChatCount,
+        Math.max(server.chatCount + correction.chatCount, 0),
+        Math.max(server.chatUnmutedCount + correction.chatUnmutedCount, 0),
+        server.markedAsUnreadCount,
+        server.markedAsUnreadUnmutedCount
+      ) || isChanged;
+    }
+    if (isChanged && tempCounter.reset(this)) {
+      ui().sendMessage(ui().obtainMessage(MSG_ACTION_DISPATCH_UNREAD_COUNTER, tempCounter.getCount(), tempCounter.isMuted() ? 1 : 0, serverCounter.chatList));
+    }
+  }
+
+  @TdlibThread
+  private TdlibCounter forumCounterCorrection (TdApi.ChatList chatList) {
+    TdlibCounter correction = new TdlibCounter();
+    Set<Long> chatIds = new HashSet<>(topics.unreadStateChatIds());
+    chatIds.addAll(topics.pendingUnreadStateChatIds());
+    for (long chatId : chatIds) {
+      TdApi.Chat chat = chat(chatId);
+      if (chat == null || ChatPosition.getOrder(chat, chatList) == 0) {
+        continue;
+      }
+      TdlibForumTopicManager.UnreadState state = topics.isUnreadStatePending(chatId) ? TdlibForumTopicManager.UnreadState.EMPTY : forumUnreadState(chatId);
+      if (state == null) {
+        continue;
+      }
+      boolean isMarkedAsUnread = chat.isMarkedAsUnread;
+      boolean hasUnreadTopics = state.unreadTopicCount > 0;
+      boolean wasUnread = chat.unreadCount > 0 || isMarkedAsUnread;
+      boolean isUnread = hasUnreadTopics || isMarkedAsUnread;
+      boolean notificationsEnabled = chatNotificationsEnabled(chat);
+      boolean wasUnmuted = wasUnread && notificationsEnabled;
+      boolean isUnmuted = hasUnreadTopics ? state.hasUnmutedUnreadTopics : isMarkedAsUnread && notificationsEnabled;
+      correction.chatCount += (isUnread ? 1 : 0) - (wasUnread ? 1 : 0);
+      correction.messageCount += state.unreadMessageCount - chat.unreadCount;
+      correction.chatUnmutedCount += (isUnmuted ? 1 : 0) - (wasUnmuted ? 1 : 0);
+      correction.messageUnmutedCount += state.unmutedUnreadMessageCount - (notificationsEnabled ? chat.unreadCount : 0);
+    }
+    return correction;
+  }
+
+  @TdlibThread
+  private void refreshServerCounters () {
+    for (ServerCounter serverCounter : serverCounters.values()) {
+      applyServerCounter(serverCounter);
+    }
+  }
+
+  @AnyThread
+  private void onForumUnreadStateChanged (long chatId) {
+    if (inTdlibThread()) {
+      refreshServerCounters();
+    } else {
+      postOnTdlibThread(this::refreshServerCounters);
+    }
+  }
+
+  @TdlibThread
+  private void refreshServerCountersIfForum (long chatId) {
+    if (topics.isUnreadStateTracked(chatId) || topics.isUnreadStatePending(chatId) || requestForumUnreadState(chatId)) {
+      refreshServerCounters();
+    }
+  }
+
+  @TdlibThread
+  private boolean requestForumUnreadState (long chatId) {
+    TdApi.Chat chat = chat(chatId);
+    return chat != null && chat.unreadCount > 0 && isForum(chatId) && topics.requestUnreadState(chatId);
   }
 
   @TdlibThread
@@ -10963,6 +11248,7 @@ public class Tdlib implements TdlibProvider, Settings.SettingsChangeListener, Da
   }
 
   private void onConnected () {
+    topics.refreshUnreadTopics();
     setHasUnprocessedPushes(false);
     connectionListeners.notifyConditionChanged();
   }
