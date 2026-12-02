@@ -294,6 +294,9 @@ public class TGMessageFile extends TGMessage {
         TdApi.MessageAudio audio = (TdApi.MessageAudio) content;
         component = new FileComponent(context, message, audio.audio, message, context.manager);
         caption = audio.caption;
+        if (message.canBeSaved) {
+          context.tdlib().profileAudio().prefetch(audio.audio);
+        }
         break;
       }
       case TdApi.MessageVoiceNote.CONSTRUCTOR: {

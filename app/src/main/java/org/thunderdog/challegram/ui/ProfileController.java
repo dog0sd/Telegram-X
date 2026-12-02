@@ -85,6 +85,7 @@ import org.thunderdog.challegram.navigation.StopwatchHeaderButton;
 import org.thunderdog.challegram.navigation.ViewController;
 import org.thunderdog.challegram.navigation.ViewPagerHeaderViewCompact;
 import org.thunderdog.challegram.navigation.ViewPagerTopView;
+import org.thunderdog.challegram.widget.ProfileAudioBarView;
 import org.thunderdog.challegram.support.RippleSupport;
 import org.thunderdog.challegram.support.ViewSupport;
 import org.thunderdog.challegram.telegram.ChatListener;
@@ -1273,7 +1274,19 @@ public class ProfileController extends ViewController<ProfileController.Args> im
 
   @Override
   protected boolean useDropPlayer () {
-    return !isEditing();
+    return !isEditing() && (profileAudioSection == null || profileAudioSection.isDropPlayerAllowed(getProfileAudioDockFactor()));
+  }
+
+  private float getProfileAudioDockFactor () {
+    return isEditing() || baseRecyclerView == null ? 1f : 1f - ((ComplexRecyclerView) baseRecyclerView).getScrollFactor();
+  }
+
+  private void checkProfileAudioDock () {
+    if (isEditing() || baseRecyclerView == null) {
+      return;
+    }
+    profileAudioSection.setDockFactor(baseRecyclerView, getProfileAudioDockFactor());
+    updateDropPlayerAllowance();
   }
 
   // private static final ColorChanger changer = new ColorChanger(0xffffffff, 0xff7d858f);
@@ -1617,6 +1630,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
           checkContentScrollY(findCurrentCachedController()); // FIXME actually, need to fix it in a better way
         }
         checkTopViewPosition();
+        checkProfileAudioDock();
         if (dy != 0) {
           eventsBelongToSlider = false;
         }
@@ -1752,6 +1766,11 @@ public class ProfileController extends ViewController<ProfileController.Args> im
         if (itemId == R.id.shadowTop || itemId == R.id.shadowBottom) {
           view.setAlpha(0f);
         }
+      }
+
+      @Override
+      protected void setProfileAudio (ListItem item, ProfileAudioBarView view) {
+        profileAudioSection.bind(view, getProfileAudioDockFactor());
       }
 
       @Override
@@ -1962,6 +1981,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
         scrollingMembers = newState == RecyclerView.SCROLL_STATE_DRAGGING && topCellView.canScrollInAnyDirection();
       }
     });
+    profileAudioSection = new ProfileAudioSection(this, baseAdapter, user != null ? user.id : 0);
     buildCells();
     baseRecyclerView.setAdapter(baseAdapter);
 
@@ -2444,7 +2464,15 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     items.add(new ListItem(ListItem.TYPE_EMPTY_OFFSET));
 
     int addedCount = 0;
+    if (needProfileAudioItem()) {
+      items.add(ProfileAudioSection.newItem());
+      addedCount++;
+    }
+
     if (Settings.instance().showPeerIds()) {
+      if (addedCount > 0) {
+        items.add(new ListItem(ListItem.TYPE_SEPARATOR));
+      }
       items.add(newPeerIdItem());
       addedCount++;
     }
@@ -2518,6 +2546,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     addMediaItems(items);
 
     baseAdapter.setItems(items, false);
+    checkProfileAudioDecorations();
   }
 
   private boolean hasMainWebApp () {
@@ -2530,6 +2559,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
   }
 
   private void addFullCells (TdApi.UserFullInfo userFull) {
+    checkProfileAudio();
     checkBirthdate();
     checkDescription();
     checkGroupsInCommon();
@@ -2605,7 +2635,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       if (hadPhone) {
         removeTopItem(index);
       } else {
-        index = 0;
+        index = getFirstInfoItemIndex();
         if (Settings.instance().showPeerIds() && baseAdapter.indexOfViewById(R.id.btn_peer_id) != -1) {
           index++;
         }
@@ -2653,6 +2683,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       baseAdapter.notifyItemRangeInserted(targetIndex, 2);
     }
     baseHeaderItemCount++;
+    checkProfileAudioDecorations();
     onItemsHeightProbablyChanged();
   }
 
@@ -2685,6 +2716,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
         }
       }
     }
+    checkProfileAudioDecorations();
     onItemsHeightProbablyChanged();
   }
 
@@ -2787,7 +2819,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       if (hadBirthdate) {
         removeTopItem(foundIndex);
       } else {
-        int index = 0;
+        int index = getFirstInfoItemIndex();
         if (Settings.instance().showPeerIds() && baseAdapter.indexOfViewById(R.id.btn_peer_id) != -1) {
           index++;
         }
@@ -2799,6 +2831,53 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     } else if (hasBirthdate) {
       updateValuedItem(R.id.btn_birthdate);
     }
+  }
+
+  private ProfileAudioSection profileAudioSection;
+
+  private int getFirstInfoItemIndex () {
+    return profileAudioSection.hasItem() ? 1 : 0;
+  }
+
+  private boolean needProfileAudioItem () {
+    if (isEditing() || !isUserMode() || user == null || userFull == null || TD.isBot(user)) {
+      return false;
+    }
+    return userFull.firstProfileAudio != null;
+  }
+
+  private void checkProfileAudio () {
+    if (isEditing() || !isUserMode()) {
+      return;
+    }
+    int foundIndex = baseAdapter.indexOfViewById(R.id.btn_profileAudio);
+    boolean hadItem = foundIndex != -1;
+    boolean hasItem = needProfileAudioItem();
+    if (hadItem != hasItem) {
+      if (hadItem) {
+        removeTopItem(foundIndex);
+      } else {
+        addTopItem(ProfileAudioSection.newItem(), 0);
+      }
+    }
+    profileAudioSection.setFirstAudio(userFull != null ? userFull.firstProfileAudio : null);
+  }
+
+  private void checkProfileAudioDecorations () {
+    List<ListItem> items = baseAdapter.getItems();
+    if (items.isEmpty()) {
+      return;
+    }
+    boolean hasProfileAudio = items.size() > 1 && items.get(1).getId() == R.id.btn_profileAudio;
+    ListItem offset = items.get(0);
+    if ((offset.getViewType() == ListItem.TYPE_EMPTY_OFFSET || offset.getViewType() == ListItem.TYPE_EMPTY_OFFSET_NO_PADDING) && offset.setViewType(hasProfileAudio ? ListItem.TYPE_EMPTY_OFFSET_NO_PADDING : ListItem.TYPE_EMPTY_OFFSET)) {
+      baseAdapter.notifyItemChanged(0);
+    }
+    if (hasProfileAudio && items.size() > 2 && items.get(2).getViewType() == ListItem.TYPE_SEPARATOR) {
+      items.get(2).setViewType(ListItem.TYPE_SEPARATOR_FULL);
+      baseAdapter.notifyItemChanged(2);
+    }
+    checkProfileAudioDock();
   }
 
   private void checkDescription () {
@@ -2814,7 +2893,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
         ListItem descriptionItem = newDescriptionItem();
         setDescription();
 
-        int index = 0;
+        int index = getFirstInfoItemIndex();
         if (Settings.instance().showPeerIds() && baseAdapter.indexOfViewById(R.id.btn_peer_id) != -1) {
           index++;
         }
@@ -2912,7 +2991,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       } else {
         ListItem usernameItem = newUsernameItem();
         if (usernameItem != null) {
-          int index = 0;
+          int index = getFirstInfoItemIndex();
           if (Settings.instance().showPeerIds() && baseAdapter.indexOfViewById(R.id.btn_peer_id) != -1) {
             index++;
           }
@@ -5227,6 +5306,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     }
     if (!isEditing()) {
       ((ComplexRecyclerView) baseRecyclerView).setFactorLocked(false);
+      updateDropPlayerAllowance();
     }
   }
 
@@ -6206,6 +6286,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     if (!isEditing()) {
       tdlib.listeners().subscribeToMessageUpdates(chat.id, this);
       tdlib.listeners().subscribeToSettingsUpdates(this);
+      profileAudioSection.subscribe();
     }
 
     tdlib.listeners().subscribeToChatUpdates(chat.id, this);
@@ -6239,6 +6320,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
     if (!isEditing()) {
       tdlib.listeners().unsubscribeFromMessageUpdates(chat.id, this);
       tdlib.listeners().unsubscribeFromSettingsUpdates(this);
+      profileAudioSection.unsubscribe();
     }
 
     tdlib.listeners().unsubscribeFromChatUpdates(chat.id, this);
@@ -6302,6 +6384,7 @@ public class ProfileController extends ViewController<ProfileController.Args> im
       if (isUpdate) {
         checkUserButtons();
         checkGroupsInCommon();
+        checkProfileAudio();
         checkDescription();
         if (mode == Mode.EDIT_BOT_USER) {
           updateValuedItem(R.id.btn_botDescription);

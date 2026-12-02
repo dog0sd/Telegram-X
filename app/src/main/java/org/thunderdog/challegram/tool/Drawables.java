@@ -16,11 +16,14 @@ package org.thunderdog.challegram.tool;
 
 import android.content.Context;
 import android.content.res.Resources;
+import android.content.res.XmlResourceParser;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Canvas;
 import android.graphics.ColorFilter;
+import android.graphics.Matrix;
 import android.graphics.Paint;
+import android.graphics.Path;
 import android.graphics.Rect;
 import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
@@ -32,13 +35,16 @@ import android.util.StateSet;
 import androidx.annotation.DrawableRes;
 import androidx.annotation.Nullable;
 import androidx.core.content.res.ResourcesCompat;
+import androidx.core.graphics.PathParser;
 
+import org.thunderdog.challegram.Log;
 import org.thunderdog.challegram.R;
 import org.thunderdog.challegram.core.Lang;
 import org.thunderdog.challegram.emoji.Emoji;
 import org.thunderdog.challegram.emoji.EmojiDrawable;
 import org.thunderdog.challegram.emoji.EmojiInfo;
 import org.thunderdog.challegram.util.CustomStateListDrawable;
+import org.xmlpull.v1.XmlPullParser;
 
 // FIXME memory usage for all vector drawings
 public class Drawables {
@@ -176,6 +182,46 @@ public class Drawables {
   public static Drawable get (Resources resources, int res) {
     Drawable d = load(resources, res);
     return d != null ? d.mutate() : null;
+  }
+
+  private static final String ANDROID_NAMESPACE = "http://schemas.android.com/apk/res/android";
+
+  @Nullable
+  public static Path getVectorPath (Resources resources, @DrawableRes int res, float size) {
+    XmlResourceParser parser = null;
+    try {
+      parser = resources.getXml(res);
+      Path path = new Path();
+      float viewportWidth = 0f;
+      int event;
+      while ((event = parser.next()) != XmlPullParser.END_DOCUMENT) {
+        if (event != XmlPullParser.START_TAG) {
+          continue;
+        }
+        if ("vector".equals(parser.getName())) {
+          viewportWidth = parser.getAttributeFloatValue(ANDROID_NAMESPACE, "viewportWidth", 0f);
+        } else if ("path".equals(parser.getName())) {
+          String pathData = parser.getAttributeValue(ANDROID_NAMESPACE, "pathData");
+          if (pathData != null) {
+            path.addPath(PathParser.createPathFromPathData(pathData));
+          }
+        }
+      }
+      if (viewportWidth <= 0f || path.isEmpty()) {
+        return null;
+      }
+      Matrix matrix = new Matrix();
+      matrix.setScale(size / viewportWidth, size / viewportWidth);
+      path.transform(matrix);
+      return path;
+    } catch (Throwable t) {
+      Log.e("Cannot read vector path", t);
+      return null;
+    } finally {
+      if (parser != null) {
+        parser.close();
+      }
+    }
   }
 
   public static Bitmap toBitmap (Drawable d) {

@@ -1210,6 +1210,11 @@ public class TD {
     return !StringUtils.isEmpty(music.performer) ? music.performer : StringUtils.isEmpty(music.fileName) || StringUtils.equalsOrBothEmpty(music.fileName, music.title) ? Lang.getString(R.string.AudioUnknownArtist) : music.fileName;
   }
 
+  public static String getPerformerAndTitle (TdApi.Audio music) {
+    String title = !StringUtils.isEmpty(music.title) ? music.title : !StringUtils.isEmpty(music.fileName) ? music.fileName : Lang.getString(R.string.UnknownTrack);
+    return StringUtils.isEmpty(music.performer) ? title : Lang.getString(R.string.format_audioPerformerAndTitle, music.performer, title);
+  }
+
   public static boolean canReplyTo (TdApi.Message message) {
     return message != null && message.sendingState == null && !isScheduled(message);
   }

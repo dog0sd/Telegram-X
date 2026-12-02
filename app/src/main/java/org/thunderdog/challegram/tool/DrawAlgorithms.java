@@ -69,6 +69,68 @@ import me.vkryl.core.ColorUtils;
 import me.vkryl.core.MathUtils;
 
 public class DrawAlgorithms {
+  public interface SegmentColorProvider {
+    int getSegmentColor (int position);
+  }
+
+  public static boolean drawSegmentedScrollIndicator (Canvas c, int viewportHeight, int itemHeight, int itemCount, float focusPosition, float alpha, SegmentColorProvider colorProvider) {
+    final float visibleItemCount = Math.min(itemCount, (float) viewportHeight / (float) itemHeight);
+
+    final int lineX = Screen.dp(10f);
+    final float strokeWidth = Screen.dp(1.5f);
+    final int outerSpacing = Screen.dp(6f);
+    final int minSpacingBetweenItems = Screen.dp(3f);
+    final float lineStartX = lineX - strokeWidth;
+    final float lineEndX = lineX + strokeWidth;
+
+    final int maxLineHeight = itemHeight - outerSpacing * 2;
+    final int minLineHeight = (maxLineHeight - minSpacingBetweenItems * 3) / 4;
+
+    final int lineHeight = Math.min(maxLineHeight, Math.max(minLineHeight, ((viewportHeight - outerSpacing * 2 - minSpacingBetweenItems * (itemCount - 1))) / itemCount));
+    final int spacingBetweenItems = itemCount <= 1 ? 0 : MathUtils.fromTo(minSpacingBetweenItems, outerSpacing * 2, (visibleItemCount - 1) / (float) (itemCount - 1));
+
+    final int visibleLineCount = Math.min(itemCount, viewportHeight / lineHeight + 1);
+
+    final float scrollFactor = itemCount == visibleItemCount ? 1f : focusPosition / (itemCount - visibleItemCount);
+
+    final int fromPosition = Math.max(0, (int) (focusPosition - Math.ceil(visibleLineCount * scrollFactor)));
+    final int toPosition = Math.min(itemCount, (int) Math.ceil(focusPosition) + visibleLineCount + 1);
+
+    RectF rectF = Paints.getRectF();
+
+    float lineScrollY = Math.max(0, lineHeight * itemCount + spacingBetweenItems * (itemCount - 1) + outerSpacing * 2 - viewportHeight);
+
+    float lineBeginY = viewportHeight - outerSpacing + lineScrollY * scrollFactor;
+
+    for (int position = fromPosition; position < toPosition; position++) {
+      float lineEndY = lineBeginY - (float) Math.ceil((lineHeight + spacingBetweenItems) * position);
+      float lineStartY = lineEndY - lineHeight;
+
+      final int fillColor = ColorUtils.alphaColor(alpha, colorProvider.getSegmentColor(position));
+      final int backgroundColor = ColorUtils.alphaColor(.3f * alpha, fillColor);
+
+      boolean isFull = focusPosition == position || (position > (int) focusPosition && position < (int) (focusPosition + visibleItemCount));
+
+      rectF.set(lineStartX, lineStartY, lineEndX, lineEndY);
+      c.drawRoundRect(rectF, strokeWidth, strokeWidth, Paints.fillingPaint(isFull ? fillColor : backgroundColor));
+
+      if (!isFull) {
+        if (position == (int) focusPosition && focusPosition > position) {
+          rectF.set(lineStartX, lineStartY, lineEndX, lineEndY + (lineStartY - lineEndY) * (focusPosition - (float) position));
+          c.drawRoundRect(rectF, strokeWidth, strokeWidth, Paints.fillingPaint(fillColor));
+        } else {
+          float remain = focusPosition + visibleItemCount - position;
+          if (remain > 0f && remain < 1f) {
+            rectF.set(lineStartX, lineEndY + (lineStartY - lineEndY) * remain, lineEndX, lineEndY);
+            c.drawRoundRect(rectF, strokeWidth, strokeWidth, Paints.fillingPaint(fillColor));
+          }
+        }
+      }
+    }
+
+    return fromPosition == 0 && toPosition == itemCount;
+  }
+
   public static void drawMark (Canvas c, float cx, float cy, float factor, int lineHeight, Paint paint) {
     int lineRadius = lineHeight / 2;
     float f1 = factor < .5f ? AnimatorUtils.DECELERATE_INTERPOLATOR.getInterpolation(factor / .5f) : 1f;
